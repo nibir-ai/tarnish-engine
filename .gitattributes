@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.png binary
+*.gif binary
+assets/filters/*.txt -text -whitespace linguist-vendored
+assets/type/OFL.txt -whitespace

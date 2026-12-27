@@ -1,0 +1,9 @@
+<!doctype html>
+<link rel="match" href="green.html">
+<style>
+body { margin: 0 }
+section > div:first-child { background-color: green; box-sizing: border-box; padding: 10px }
+#parent > * { height: 80px; width: 120px }
+div, #parent + p { background: red }
+</style>
+<section id="parent"><div></div></section>
