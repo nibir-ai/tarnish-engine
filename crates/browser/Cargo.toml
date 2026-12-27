@@ -44,4 +44,3 @@ adblock = { version = "0.14", default-features = false, features = ["embedded-do
 
 [dev-dependencies]
 ab_glyph = "0.2"
-gif = "0.14"

@@ -3,3 +3,4 @@
 *.gif binary
 assets/filters/*.txt -text -whitespace linguist-vendored
 assets/type/OFL.txt -whitespace
+docs/art/*.svg linguist-generated

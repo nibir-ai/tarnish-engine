@@ -1,0 +1,125 @@
+<defs>
+  <path id="train" d="M950 314Q1039 193 1126 242C1194 260 1203 214 1285 207L1241 231 1302 214V664H964Z"/>
+  <path id="mail" d="M859 286L974 161 1087 332 954 481 808 559 796 441Z"/>
+  <path id="cuirass" d="M855 374Q1009 367 1076 284L1173 639H847Q855 566 820 494Z"/>
+  <path id="shell" d="M1005 353C1037 278 1132 249 1182 307Q1226 351 1240 435L1193 410Q1070 414 983 475Q1023 408 1005 353Z"/>
+  <path id="cap" d="M827 189Q828 125 887 88C961 46 1066 78 1081 151Q1084 176 1125 182L1102 192Q1051 225 1005 228L976 262 853 265Z"/>
+  <path id="visor" d="M797 207L918 192Q964 185 1002 141L1001 198Q955 233 939 274L873 318 821 260Z"/>
+  <path id="arm" d="M931 468C1008 472 1078 487 1156 535L1213 586 1136 637H1008L906 545Z"/>
+  <path id="feather" d="M0 0Q57-28 103-10L82-8Q120 4 147 25L125 17 148 37 99 17 112 28Q91 18 67 11L79 20Q39-1 0 0Z"/>
+  <g id="plume">
+    <use xlink:href="#feather" fill="#paper" stroke="#muted"/>
+    <use xlink:href="#feather" fill="url(#silk)"/>
+    <path class="fine" d="M0 0Q54-25 138 23M30-6L67-17M40-6L66 9M52-6L82 10M60-5L90-11M85-1L106-4"/>
+  </g>
+  <g id="medal">
+    <circle r="29" fill="#paper" stroke="#gold" stroke-width="2"/>
+    <circle r="24" class="fine" stroke-dasharray="2 3"/>
+    <circle r="17" fill="url(#shine)" stroke="#muted"/>
+    <circle r="14" fill="#paper" stroke="#gold"/>
+    <path fill="#gold" d="M-14 0L-4-3 0-17 4-3 14 0 4 3 0 17-4 3Z"/>
+    <circle r="3.5" fill="#paper"/>
+  </g>
+  <g id="digit" class="cut">
+    <path d="M-5 12Q0-8 20-5Q32-1 34 8L27 39 16 62 1 60-4 37Z" fill="url(#metal)"/>
+    <path d="M-5 12L12 18 34 9M-5 22L11 29 32 20M-4 35L10 42 28 33M-2 48L9 54 22 48" fill="none"/>
+    <path class="fine" d="M-4 15L12 22 33 12M-3 26L11 33 30 24M-2 38L10 46 26 36M1 51L9 57 20 51"/>
+    <path fill="#paper" stroke="none" d="M11 0L2 11 14 16 30 10 16 8Z"/>
+    <use xlink:href="#stud" x="13" y="8"/>
+  </g>
+</defs>
+<!-- Fraying mantle and the mail visible through the plate joints. -->
+<use xlink:href="#train" fill="#paper" stroke="#ink" stroke-width="2"/>
+<use xlink:href="#train" fill="url(#silk)" opacity=".51"/>
+<path fill="#paper" d="M1065 321Q1138 271 1286 245Q1214 271 1161 328L1288 270 1281 602 1121 495Z"/>
+<g class="fine" opacity=".75">
+  <path d="M1079 255Q1140 294 1255 232M1070 262Q1139 296 1231 248M1090 266L1144 262M1176 289Q1267 248 1290 246M1211 298Q1250 294 1295 259"/>
+  <path d="M1154 326Q1209 375 1271 300Q1247 364 1228 392M1274 313Q1254 364 1234 394M1289 304Q1267 360 1240 405M1295 321Q1267 407 1232 442M1282 375L1228 467"/>
+</g>
+<use xlink:href="#mail" fill="#paper"/>
+<use xlink:href="#mail" fill="url(#mesh)"/>
+<use xlink:href="#mail" fill="url(#hatch)" opacity=".65"/>
+<use xlink:href="#cuirass" fill="url(#shine)" class="cut"/>
+<use xlink:href="#cuirass" fill="url(#hatch)"/>
+<path fill="#paper" d="M840 470Q914 435 995 351L929 502 1041 431 1010 566 866 638H782Z"/>
+<path class="fine" d="M827 469Q925 420 984 353M827 476Q911 433 961 386M874 493Q923 448 934 424M887 494L931 445"/>
+<path class="cut" fill="url(#metal)" d="M836 343Q954 324 1002 198L1067 221Q1013 349 860 393L818 397Z"/>
+<path class="cut" fill="url(#hatch)" d="M836 343Q954 324 1002 198L1067 221Q1013 349 860 393L818 397Z"/>
+<path fill="#paper" d="M828 374Q975 341 1032 212L1046 215Q999 337 828 383Z"/>
+<path class="gilt" d="M828 378Q984 342 1039 210M864 352Q936 328 987 256"/>
+<use xlink:href="#stud" x="857" y="363"/><use xlink:href="#stud" x="937" y="327"/>
+<!-- Crested helm. -->
+<g transform="translate(952 80)">
+  <use xlink:href="#plume" transform="rotate(-18) scale(1.31 1.04)"/>
+  <use xlink:href="#plume" transform="translate(63 -18) rotate(9) scale(1.59 1.31)"/>
+  <use xlink:href="#plume" transform="translate(123 0) rotate(18) scale(1.32 1.2)"/>
+  <use xlink:href="#plume" transform="translate(57 0) rotate(23) scale(1.22 1.45)"/>
+  <use xlink:href="#plume" transform="translate(14 5) rotate(-6) scale(1.15 1)"/>
+  <path class="fine" d="M12-4Q73-85 229-10M45-12Q126-64 221-8M112-21Q230-41 342 58M177-10Q242 11 334 16M193 12Q300 41 326 88M172 20Q251 53 265 89"/>
+</g>
+<use xlink:href="#cap" fill="url(#shine)" stroke="#ink" stroke-width="2"/>
+<use xlink:href="#cap" fill="url(#hatch)" opacity=".66"/>
+<path fill="#paper" d="M982 78Q1060 83 1076 151Q1082 190 1118 182L1094 193 1003 214 1013 143Z"/>
+<g class="fine">
+  <path d="M1000 85Q1064 98 1071 153Q1075 187 1102 187M1005 92Q1051 99 1065 158Q1074 191 1096 190M1021 104Q1050 119 1056 168L1076 192M1035 120L1048 167 1063 188M1029 126Q1035 181 1054 192"/>
+  <path d="M841 157Q902 66 1004 97M837 168Q893 84 990 97M831 188Q883 117 958 107M842 184Q887 134 943 117M876 158Q902 139 934 129"/>
+</g>
+<path fill="#paper" stroke="#ink" stroke-width="2" d="M819 180Q831 113 901 76L950 41 963 44 940 71Q872 100 837 177Z"/>
+<path fill="url(#metal)" d="M822 174Q831 116 904 77L949 46 911 83Q849 116 822 174Z"/>
+<path class="gilt" d="M840 166Q897 100 982 104M846 164Q902 104 974 108"/>
+<path fill="#paper" stroke="#ink" stroke-width="2" d="M805 188L823 168Q865 177 907 162L1005 119 998 199 880 234 813 219Z"/>
+<path fill="#ink" d="M807 187L824 172Q925 175 993 126L968 151 921 171 847 183Z"/>
+<path fill="url(#hatch)" d="M813 186L825 175Q898 179 968 145L894 180Z"/>
+<path class="gilt" d="M826 190Q889 193 954 161"/>
+<path fill="#gold" class="flare" d="M843 199L918 179 872 199Z"/>
+<use xlink:href="#star" class="flare" transform="translate(875 193) scale(.52 .76)"/>
+<use xlink:href="#visor" fill="url(#metal)" stroke="#ink" stroke-width="2"/>
+<use xlink:href="#visor" fill="url(#hatch)" opacity=".76"/>
+<path fill="#paper" d="M801 209L863 230 937 212 888 245 872 309 825 256Z"/>
+<path fill="url(#silk)" d="M805 213L866 233 873 299 825 256Z"/>
+<path fill="#ink" d="M805 209L869 218 960 187 865 232Z"/>
+<path class="gilt" d="M801 214L866 237 947 208M872 236L879 300 931 263M830 261L871 311 923 277"/>
+<path fill="#paper" d="M845 276L864 284 866 299Z"/>
+<path fill="#paper" stroke="#muted" d="M883 247L898 239 894 259 885 267ZM903 236L919 226 911 249 899 257ZM924 224L943 211 929 236 915 246ZM886 275L895 268 893 280 884 287ZM900 265L909 258 905 271 897 277ZM914 254L924 247 918 263 909 267Z"/>
+<path class="fine" d="M939 270L960 224 984 205M944 275L967 228 1013 199M826 241L854 255M832 253L860 270M853 286L867 295"/>
+<use xlink:href="#stud" x="832" y="213"/><use xlink:href="#stud" x="866" y="218"/>
+<use xlink:href="#medal" transform="translate(990 155) scale(.93)"/>
+<!-- Ridged pauldron, fanned lames and a chased border. -->
+<use xlink:href="#shell" fill="url(#shine)" stroke="#ink" stroke-width="2"/>
+<use xlink:href="#shell" fill="url(#hatch)" opacity=".8"/>
+<path fill="#paper" d="M1015 361Q1071 315 1136 307Q1055 329 1028 359L1146 323 1036 370 1146 344Q1081 364 1030 388L1139 371 1019 413Z"/>
+<path fill="url(#metal)" class="cut" d="M1007 345Q992 292 1044 263Q1013 310 1028 333Q1135 241 1204 332Q1114 271 1022 360Z"/>
+<path class="fine" d="M1018 364Q1096 323 1182 303M1029 376Q1093 340 1179 326M1028 388Q1086 362 1188 351M1017 417Q1086 389 1163 380"/>
+<path fill="#paper" stroke="#ink" stroke-width="2" d="M967 472Q1050 382 1208 387L1241 431Q1077 420 954 512Z"/>
+<path fill="url(#silk)" d="M966 475Q1062 387 1209 390L1222 408Q1068 395 963 496Z"/>
+<path class="gilt" d="M963 492Q1084 399 1234 421M960 500Q1084 405 1237 427"/>
+<path fill="url(#metal)" class="cut" d="M1011 487Q1125 420 1243 437L1247 464Q1154 450 1023 512ZM1036 522Q1164 455 1245 470L1254 497Q1146 485 1060 545ZM1082 546Q1196 491 1254 507L1263 537 1107 573Z"/>
+<path class="fine" d="M1037 507Q1146 449 1249 463M1070 538Q1173 485 1252 496M1119 570L1260 534"/>
+<use xlink:href="#stud" x="1010" y="459"/><use xlink:href="#stud" x="1149" y="409"/><use xlink:href="#stud" x="1200" y="403"/>
+<use xlink:href="#medal" transform="translate(1078 426) scale(1.14)"/>
+<path fill="#paper" class="cut" d="M1044 531L1198 524 1296 502 1290 638 1077 647Z"/>
+<path fill="url(#mesh)" d="M1044 531L1198 524 1296 502 1290 638 1077 647Z"/>
+<!-- Vambrace, gauntlet and sword. -->
+<use xlink:href="#arm" fill="url(#metal)" stroke="#ink" stroke-width="2"/>
+<use xlink:href="#arm" fill="url(#hatch)"/>
+<path fill="#paper" d="M942 498Q1089 523 1165 590L1018 536 1000 539Q1080 573 1154 634H1024L932 537Z"/>
+<path class="fine" d="M962 494Q1107 522 1173 590M966 521Q1067 544 1137 592M962 529Q1046 550 1106 593M955 539L1059 591M958 550L1057 602M955 560L1052 615"/>
+<path class="cut" fill="url(#metal)" d="M1139 513Q1141 587 1074 645H1137L1216 579Z"/>
+<path class="gilt" d="M1157 536Q1158 591 1102 632"/>
+<path stroke="#gold" stroke-width="2" fill="#paper" d="M777 429L802 383 832 430 821 458 822 563 940 599 931 616 822 589 801 628 780 589 676 618 666 600 782 563 782 456Z"/>
+<path fill="url(#metal)" d="M780 428L802 387 827 428 801 449Z"/>
+<path fill="url(#metal)" stroke="#paper" stroke-width="3" d="M777 589L802 600 827 589 823 656H782Z"/>
+<path class="fine" d="M677 608L779 577 795 583M815 583L830 577 930 607M802 599V647"/>
+<path class="gilt" d="M785 544L819 534M785 552L819 542M785 560L819 550M785 568L819 558"/>
+<use xlink:href="#medal" transform="translate(801 584) scale(.78)"/>
+<path fill="url(#shine)" stroke="#ink" stroke-width="2" d="M781 446Q827 419 862 438L906 456 951 483 915 544 875 508 797 504Z"/>
+<path fill="url(#hatch)" d="M781 446Q827 419 862 438L906 456 951 483 915 544 875 508 797 504Z"/>
+<path class="cut" fill="url(#metal)" d="M889 450Q960 459 982 478L946 514 945 570 901 551Q931 496 889 450Z"/>
+<path class="gilt" d="M947 477L933 510 929 556"/>
+<use xlink:href="#stud" x="944" y="489"/><use xlink:href="#stud" x="940" y="543"/>
+<use xlink:href="#digit" transform="translate(759 474) rotate(17) scale(.93 1.03)"/>
+<use xlink:href="#digit" transform="translate(781 458) rotate(8) scale(1.03 1.27)"/>
+<use xlink:href="#digit" transform="translate(813 453) rotate(-2) scale(1.05 1.31)"/>
+<use xlink:href="#digit" transform="translate(846 458) rotate(-8) scale(.95 1.12)"/>
+<use xlink:href="#digit" transform="translate(857 495) rotate(41) scale(.82 .89)"/>
+<path class="fine" d="M868 435Q901 456 908 501M873 442Q891 456 895 471M842 437L890 460"/>

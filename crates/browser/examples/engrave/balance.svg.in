@@ -1,0 +1,47 @@
+<style>
+@keyframes weigh{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(5deg)}}
+@keyframes level{0%,100%{transform:rotate(5deg)}50%{transform:rotate(-5deg)}}
+.yoke{animation:weigh 9s ease-in-out infinite}
+.tray{animation:level 9s ease-in-out infinite}
+</style>
+<defs>
+ <g id="pan">
+  <g fill="none" stroke="#ink">
+    <ellipse cy="124" rx="75" ry="9"/>
+    <path d="M-72 124L0 0 72 124M0 0V130" stroke-width="1.5"/>
+    <path stroke="#gold" stroke-width="4" stroke-dasharray="1 4" d="M-72 124L0 0 72 124M0 0V130"/>
+  </g>
+  <path fill="url(#metal)" stroke="#muted" d="M-75 124Q0 136 75 124C50 162-43 166-75 124Z"/>
+  <path fill="url(#hatch)" d="M-75 124Q0 136 75 124C50 162-43 166-75 124Z"/>
+  <path class="fine" d="M-61 133Q0 148 60 133M-56 139Q0 157 55 139"/>
+  <path d="M-75 127Q0 141 75 127" class="gilt"/>
+  <use xlink:href="#stud" y="133"/>
+  <path fill="#gold" d="M-4 155L0 164 4 155Z"/>
+ </g>
+ <g id="beam">
+   <path fill="url(#metal)" stroke="#muted" d="M0-12Q100 1 146-15L154-8Q139 9 134 10Q121-1 127-1L36 7Q9 24 0 20Z"/>
+   <path fill="url(#hatch)" d="M0-12Q100 1 146-15L154-8Q139 9 134 10Q121-1 127-1L36 7Q9 24 0 20Z"/>
+   <path class="fine" d="M31 3L139-7M45 7Q92 29 118 2M55 6Q91 19 106 2"/>
+   <circle cx="144" r="8" stroke="#gold" stroke-width="2" fill="#paper"/>
+ </g>
+</defs>
+<g transform="translate(985 67)">
+  <ellipse cy="72" rx="248" ry="168" fill="url(#glow)" opacity=".4"/>
+  <g class="gilt" opacity=".47"><circle cy="70" r="113" stroke-dasharray="1 6.5"/><circle cy="70" r="106"/>
+    <path d="M-250 70H250M-165 164L165-28M-165-28L165 164"/>
+  </g>
+  <path id="column" fill="url(#metal)" stroke="#muted" d="M-61 194L-56 181 -39 178 -11 151 -10 119 -20 110 -11 92 -6 22 -13-26 0-60 13-26 6 22 11 92 20 110 10 119 11 151 39 178 56 181 61 194Z"/>
+  <use xlink:href="#column" fill="url(#hatch)" opacity=".35"/>
+  <path fill="url(#hatch)" d="M-62 192L-51 179 -10 144 -17 100 -5 79 -9 19H10L20 125 11 143 55 181 59 195Z"/>
+  <path class="gilt" d="M-17 109H17M-13 118H13M-12 151H12M-55 184H55M-60 190H60M-37 177H37"/>
+  <path class="fine" d="M-3 19L-6 90M-8 97H8M-5 123V151L-28 171M0 122V153L20 175M9 133L3 153"/>
+  <g class="yoke">
+   <use xlink:href="#beam"/>
+   <use xlink:href="#beam" transform="scale(-1 1)"/>
+   <g transform="translate(-144 0)"><g class="tray"><use xlink:href="#pan"/></g></g>
+   <g transform="translate(144 0)"><g class="tray"><use xlink:href="#pan"/></g></g>
+  </g>
+  <circle r="22" fill="#paper" stroke="#gold" stroke-width="2"/>
+  <circle r="17" class="fine" stroke-dasharray="1.5 4"/>
+  <use xlink:href="#star" class="flare"/>
+</g>

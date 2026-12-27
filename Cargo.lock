@@ -4882,7 +4882,6 @@ dependencies = [
  "eframe",
  "encoding_rs",
  "getrandom 0.4.4",
- "gif",
  "image",
  "landlock",
  "percent-encoding",

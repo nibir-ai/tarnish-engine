@@ -1,0 +1,52 @@
+<style>
+@keyframes swing{0%,25%,100%{transform:rotate(0)}15%{transform:rotate(11deg)}21%{transform:rotate(-1.4deg)}23%{transform:rotate(1deg)}}
+@keyframes impact{0%,20%{opacity:0}21%{opacity:1}50%,100%{opacity:0}}
+.hammer{transform-origin:1210px 30px;animation:swing 5.5s ease-in infinite}
+.strike{opacity:0;animation:impact 5.5s ease-out infinite}
+</style>
+<defs>
+ <g id="chain">
+   <rect width="16" height="34" rx="8" fill="#paper" stroke="#muted" stroke-width="4"/>
+   <path stroke="#muted" stroke-width="5" d="M8 23V54"/>
+   <path class="fine" d="M3 14V8L8 3M6 23V44"/>
+ </g>
+ <g id="links">
+   <use xlink:href="#chain"/><use xlink:href="#chain" y="44"/><use xlink:href="#chain" y="88"/><use xlink:href="#chain" y="132"/><use xlink:href="#chain" y="176"/><use xlink:href="#chain" y="220"/><use xlink:href="#chain" y="264"/>
+ </g>
+ <path id="iron" d="M930 144H1195V173C1054 159 1080 229 1138 236L1164 263 1094 271Q1036 234 970 270L901 262 927 237C998 226 1012 200 930 185Z"/>
+ <path id="handle" d="M967 92Q1123 50 1209 8L1223 33Q1150 75 973 110Z"/>
+</defs>
+<g opacity=".47">
+ <use xlink:href="#links" transform="translate(818 -9) rotate(-14)"/>
+ <use xlink:href="#links" transform="translate(1190 -20) rotate(14)"/>
+ <use xlink:href="#links" transform="translate(1256 -9) rotate(7)"/>
+</g>
+<ellipse rx="242" ry="156" cx="1004" cy="151" fill="url(#glow)" opacity=".58"/>
+<path d="M933 145L806 152Q853 191 935 186Z" fill="url(#metal)" stroke="#paper"/>
+<path d="M933 145L806 152Q853 191 935 186Z" fill="url(#hatch)"/>
+<path d="M818 159Q854 177 919 177M836 163L914 163M865 170H909" class="fine"/>
+<use xlink:href="#iron" fill="url(#metal)" stroke="#ink"/>
+<use xlink:href="#iron" fill="url(#hatch)" opacity=".82"/>
+<path d="M929 157L1194 150V165Q1080 162 1058 211L1062 175 1016 177 973 187 929 180Z" fill="#paper"/>
+<path d="M940 171L1179 161M1103 228Q1059 201 1146 174M941 244Q1021 218 986 195M927 253Q1043 211 1134 252M919 259Q1036 217 1146 259" class="fine"/>
+<path fill="url(#hatch)" stroke="#paper" d="M932 193L968 213 936 236 912 253 893 248 901 207Z"/>
+<path d="M806 151L922 144 932 132H1170L1195 144H930L923 151Z" stroke="#ink" fill="url(#metal)"/>
+<use xlink:href="#seal" transform="translate(1035 200) scale(.76)"/>
+<path fill="#gold" stroke="#ink" d="M853 140L934 125 1216 127V135L936 134Z"/>
+<path class="flare" fill="#ink" d="M897 135L978 128 1104 129 982 134Z"/>
+<g class="hammer">
+ <use xlink:href="#handle" fill="url(#metal)" stroke="#paper" stroke-width="3"/>
+ <use xlink:href="#handle" fill="url(#hatch)"/>
+ <path class="fine" d="M1022 80Q1169 37 1209 11M1011 100Q1161 60 1223 31M1064 81L1135 59M1125 47L1202 21"/>
+ <path class="cut" fill="url(#metal)" d="M917 39L977 23 999 46 1029 104 1029 123 955 123 948 105 945 82 918 58Z"/>
+ <path fill="url(#hatch)" d="M917 39L977 23 999 46 1029 104 1029 123 955 123 948 105 945 82 918 58Z"/>
+ <path fill="#paper" d="M922 41L955 42 973 84 1009 97 983 107 970 123 954 123 950 100 950 78Z"/>
+ <path d="M922 40L954 41 977 24M953 43L975 87 1014 83M951 90L971 103 1023 93M954 112L970 119H1027" class="fine"/>
+ <path d="M943 45L969 96 1015 90M958 105L966 111H1027" class="gilt"/>
+ <use xlink:href="#stud" x="986" y="66"/>
+</g>
+<g class="strike">
+ <ellipse cx="989" cy="129" rx="184" ry="81" fill="url(#glow)"/>
+ <path fill="#ink" d="M988 131L812 103 961 122 861 72 993 129 1120 47 1012 118 1242 73 1038 133Z"/>
+</g>
+<use xlink:href="#star" x="944" y="131" class="flare"/>

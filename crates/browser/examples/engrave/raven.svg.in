@@ -1,0 +1,59 @@
+<style>
+@keyframes wink{0%,60%,64%,100%{transform:scaleY(1)}62%{transform:scaleY(.04)}}
+.eye{animation:wink 7s ease infinite}
+</style>
+<defs>
+ <g id="quill">
+  <path fill="#paper" stroke="#muted" d="M0 0Q94-23 183 13Q115 15 83 19L89 14Q39 27 0 0Z"/>
+  <path d="M0 0Q94-23 183 13Q115 15 83 19L89 14Q39 27 0 0Z" fill="url(#silk)" opacity=".52"/>
+  <path class="fine" d="M0 0Q96-5 179 13M69 2L102 14M90 3L120 12M111 4L142 12M84-2L113-5M100 0L130-2"/>
+ </g>
+ <g id="claw" fill="url(#metal)" stroke="#paper">
+  <path d="M0-42L12-48 0-4Q24-7 26 8Q19-1 7 6Q9 16 2 22L1 12-6 7Q-16 8-23 23L-22 10Q-34 14-37 25Q-41 4-9 1Z"/>
+  <path d="M-6-23L7-28M-6-17L4-20M-10-9L0-13" class="fine"/>
+ </g>
+ <path id="body" d="M814 132Q820 37 912 35Q966 36 990 76Q1056 90 1114 152L1178 206 1048 199Q1009 240 979 222L983 232Q886 206 892 161L883 169 892 112 866 111 859 128Z"/>
+</defs>
+<circle cx="953" cy="123" r="104" class="gilt"/>
+<circle cx="953" cy="123" r="117" class="gilt" stroke-dasharray="2 6"/>
+<ellipse cx="957" cy="148" rx="230" ry="168" fill="url(#glow)" class="flare" opacity=".58"/>
+<path class="gilt" d="M821 124H1080M953 1V234"/>
+<use xlink:href="#star" x="1052" y="68" class="flare"/>
+<!-- The branch and the tail cross the lower edge of the circle. -->
+<g transform="translate(1010 151)">
+  <use xlink:href="#quill" transform="translate(34 25) rotate(16) scale(1.23 1.31)"/>
+  <use xlink:href="#quill" transform="translate(24 22) rotate(23) scale(1.22 1.16)"/>
+  <use xlink:href="#quill" transform="translate(36 13) rotate(9) scale(1.15 1.52)"/>
+</g>
+<path d="M778 278L883 238 850 223 828 195 864 222 920 233 1076 229 1146 206 1128 221 1151 228 1068 241 1026 257 907 247Z" class="cut" fill="url(#metal)"/>
+<path d="M782 278L883 238 850 223 828 195 864 222 920 233 1076 229 1146 206 1128 221 1151 228 1068 241 1026 257 907 247Z" fill="url(#hatch)"/>
+<path class="fine" d="M786 273L893 239 920 238 1013 240M848 263L886 246 953 247M988 236L1078 233 1114 225"/>
+<use xlink:href="#claw" transform="translate(1019 232) rotate(-6)"/>
+<use xlink:href="#claw" transform="translate(951 233) rotate(-4)"/>
+<use xlink:href="#body" fill="#paper" stroke="#ink" stroke-width="1.5"/>
+<use xlink:href="#body" fill="url(#silk)" opacity=".47"/>
+<path fill="#paper" d="M871 117L851 114 868 76Q941 31 980 80L1015 103 1026 181 962 203 909 155 893 104Z"/>
+<path fill="url(#metal)" class="cut" d="M871 67Q792 71 766 126Q823 109 871 104L894 79Z"/>
+<path fill="url(#hatch)" d="M871 67Q792 71 766 126Q823 109 871 104L894 79Z"/>
+<path fill="#paper" stroke="#muted" d="M771 125Q842 105 885 88L870 112 841 117 796 119Z"/>
+<path class="fine" d="M774 117Q815 78 867 75M790 109L842 92M800 117L859 107"/>
+<path fill="#paper" d="M822 89Q845 82 851 88Q822 98 822 89Z"/>
+<g transform="translate(894 75)">
+  <g class="eye">
+    <path class="gilt" d="M-16 9Q-4-15 15-5Q4 9-16 9Z"/>
+    <circle fill="#gold" r="9"/><circle fill="#paper" r="6"/><circle fill="#ink" cx="-3" cy="-3" r="2.6"/>
+  </g>
+</g>
+<g class="fine">
+  <path d="M854 71Q889 63 917 46M858 64Q903 39 941 44M884 62Q918 41 956 54M897 60Q935 44 967 68M906 62L951 64 974 78M909 74Q941 80 955 95M916 71Q947 74 966 91"/>
+  <path d="M877 103L914 87 896 102 926 89 911 112 948 91M886 113L901 105 889 130 903 118 894 146 915 124 908 150 932 119M908 157L919 144 916 165 932 140 927 169 946 139M919 170L943 197 938 177 962 199"/>
+</g>
+<g transform="translate(955 104)">
+  <use xlink:href="#quill" transform="translate(18 51) rotate(23) scale(.92 .85)"/>
+  <use xlink:href="#quill" transform="translate(12 36) rotate(21) scale(.97 .92)"/>
+  <use xlink:href="#quill" transform="translate(19 21) rotate(20) scale(1.02 .94)"/>
+  <use xlink:href="#quill" transform="translate(8 6) rotate(19) scale(.98 1.06)"/>
+  <path d="M-15 47Q-18-2 28-14Q68-15 121 29L91 26 102 38 74 32 83 50 56 43 63 60 36 50 44 67 17 58 11 70Z" fill="url(#shine)" stroke="#muted"/>
+  <path d="M-15 47Q-18-2 28-14Q68-15 121 29L91 26 102 38 74 32 83 50 56 43 63 60 36 50 44 67 17 58 11 70Z" fill="url(#hatch)"/>
+  <path fill="none" stroke="#paper" stroke-width="3" d="M4 5Q62-16 98 28M0 16Q42 4 78 35M-7 25Q30 16 55 43M-10 34Q14 31 39 52M-12 41L13 60"/>
+</g>

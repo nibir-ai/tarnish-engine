@@ -1,0 +1,46 @@
+<style>
+@keyframes walk{to{transform:scale(1.075)}}
+.walk{animation:walk 14s ease-in-out infinite alternate}
+@keyframes beam{from{opacity:.26}to{opacity:.75}}
+.beams{animation:beam 6s ease-in-out infinite alternate}
+</style>
+<defs>
+ <linearGradient id="ray" x1="0" x2=".2" y1="0" y2="1">
+   <stop stop-color="#gold" stop-opacity=".38"/>
+   <stop offset="1" stop-color="#gold" stop-opacity="0"/>
+ </linearGradient>
+ <g id="floret" class="gilt">
+   <path d="M0-10C-4-34-15-46 0-62C15-46 4-34 0-10Z"/>
+   <path d="M0-21Q-10-43 0-55Q10-43 0-21Z" fill="#gold" opacity=".8"/>
+   <circle r="4.5" cy="-68"/>
+ </g>
+ <g id="pier">
+   <path d="M119 95V-48Q119-170 0-228L0-254Q122-209 158-72L168 113Z" fill="#paper"/>
+   <path d="M119 95V-48Q119-170 0-228L0-254Q122-209 158-72L168 113Z" fill="url(#silk)" opacity=".53"/>
+   <path d="M119 94V-48Q119-170 0-228M123 93V-47Q123-170 0-232M128 95V-47Q129-174 0-238M156-51Q139-198 0-253" class="fine"/>
+   <path d="M132-46Q136-176 0-243M149-43Q145-188 0-247" class="gilt" opacity=".63"/>
+   <path fill="url(#metal)" stroke="#paper" d="M120-50H154V88H120Z"/>
+   <path fill="url(#hatch)" opacity=".65" d="M119-48H154V90H119Z"/>
+   <path fill="#paper" d="M121-47H126V90H121ZM130-47H142V90H130ZM146-47H152V90H146Z"/>
+   <path d="M119-48V87M132-47V90M145-47V94" class="fine"/>
+   <path d="M114-63L162-57V-44L155-42 148-29H123L116-43 111-48Z" stroke="#muted" fill="#paper"/>
+   <path fill="url(#silk)" d="M114-63L162-57V-44L155-42 148-29H123L116-43 111-48Z"/>
+   <path d="M115-54L158-50M114-50L160-47M120-39L148-34M121-34L150-32M122-26H151" class="fine"/>
+   <path class="gilt" d="M112-62L162-57M121-31L148-31M119 70L155 73"/>
+   <path fill="url(#metal)" class="cut" d="M119 73H155L158 85 166 91V108L104 96 105 85 114 81Z"/>
+   <path fill="url(#hatch)" d="M119 73H155L158 85 166 91V108L104 96 105 85 114 81Z"/>
+   <path class="fine" d="M105 87L165 95M106 92L164 103M115 81L157 84"/>
+   <path d="M125-92Q131-175 186-209L200-214Q141-178 137-83Z" fill="#paper" stroke="#muted"/>
+   <path d="M121-94Q94-120 86-152Q81-185 61-199M119-105L92-158M123-118Q95-159 82-187" class="fine" opacity=".57"/>
+   <path d="M100 65V-39Q97-82 111-96Q122-73 119-33V66Z" fill="#paper" stroke="#muted"/>
+   <path d="M104 54V-36L108-63 111-76 114-38V61M109 48V-49" class="fine" opacity=".74"/>
+   <path d="M105 58V20M111 56V6" class="gilt"/>
+   <path d="M99 73L118 83M96 78L110 85M157 75L201 90" class="fine"/>
+ </g>
+ <g id="arch"><use xlink:href="#pier"/><use xlink:href="#pier" transform="scale(-1 1)"/></g>
+ <g id="lamp">
+   <path d="M0-320V-12M-10-4L0-19 10-4 5 22 0 27-5 22Z" class="gilt"/>
+   <path fill="#gold" d="M-6 0H6L3 17H-3Z"/>
+   <circle r="53" fill="url(#glow)" class="flare"/>
+ </g>
+</defs>
