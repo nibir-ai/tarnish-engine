@@ -11,6 +11,8 @@ h6 { font-size:.67em; margin:2.33em 0 }
 blockquote,figure {margin:1em 40px}
 ul,ol,dd {padding-left:40px}
 small,sub,sup {font-size:.83em}
+sub {vertical-align:sub}
+sup {vertical-align:super}
 em,i,cite {font-style:italic}
 code,kbd,samp,pre {font-family:monospace}
 pre {white-space:pre}

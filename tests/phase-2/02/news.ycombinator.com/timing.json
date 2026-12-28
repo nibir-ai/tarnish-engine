@@ -1,0 +1,26 @@
+{
+  "url": "https://news.ycombinator.com/",
+  "utc": "2026-12-28T12:11:04.061+00:00",
+  "tarnished": {
+    "start_ms": 0,
+    "scripts": false,
+    "workarounds": false,
+    "complete": true,
+    "failed": 0,
+    "blocked": 0
+  },
+  "chromium_off": {
+    "start_ms": 1,
+    "status": 200,
+    "event": "load",
+    "ready_ms": 1391
+  },
+  "chromium_on": {
+    "start_ms": 2,
+    "status": 200,
+    "event": "load",
+    "ready_ms": 1447
+  },
+  "screenshot_start_ms": 1834,
+  "screenshot_end_ms": 1911
+}

@@ -321,6 +321,10 @@ pub struct Font {
     root_size: f32,
     pub size: f32,
     pub leading: f32,
+    // Preserve inherited CSS lengths for line box alignment across font sizes.
+    pub fixed_line_height: Option<f32>,
+    // Accumulated inline baseline displacement, in CSS pixels, positive down.
+    pub baseline_shift: f32,
     pub weight: Weight,
     pub italic: bool,
     pub family: Family<'static>,
@@ -341,6 +345,8 @@ impl Default for Font {
             size: 16.,
             root_size: 16.,
             leading: 1.3,
+            fixed_line_height: None,
+            baseline_shift: 0.,
             weight: Weight::NORMAL,
             italic: false,
             family: Family::Serif,
@@ -803,7 +809,17 @@ impl Cascade {
         {
             out.property("background", bg, units);
         }
+        let mut shift = 0.;
         for (name, v) in values {
+            if name == "vertical-align" {
+                // CSS 2.2 leaves the offsets to the UA. Use the parent's em
+                // plus one CSS pixel to keep small scripts distinguishable.
+                shift = match v.as_ref() {
+                    "super" => -(parent.size / 3. + 1.),
+                    "sub" => parent.size / 5. + 1.,
+                    _ => 0.,
+                };
+            }
             out.property(name, &v, units);
         }
         if let TablePart::Cell { cols, rows } = &mut out.table {
@@ -832,6 +848,13 @@ impl Cascade {
             out.inline = false;
             out.atomic_inline = false;
         }
+        // The property is not inherited. Children of a raised inline still
+        // use its displaced baseline as their starting point.
+        out.font.baseline_shift = if out.inline {
+            parent.baseline_shift + shift
+        } else {
+            0.
+        };
         out
     }
 }
@@ -1230,8 +1253,15 @@ impl Computed {
                 }
             }
             "line-height" => {
-                if let Some(n) = number(v).or_else(|| u.resolve(v).map(|n| n / u.em)) {
-                    f.leading = n.clamp(0.25, 10.)
+                if let Some(n) = number(v) {
+                    f.leading = n.clamp(0.25, 10.);
+                    f.fixed_line_height = None;
+                } else if let Some(n) = u.resolve(v) {
+                    f.leading = (n / u.em).clamp(0.25, 10.);
+                    f.fixed_line_height = Some(f.leading * u.em);
+                } else if v == "normal" {
+                    f.leading = 1.3;
+                    f.fixed_line_height = None;
                 }
             }
             "white-space" => {

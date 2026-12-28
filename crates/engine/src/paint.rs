@@ -317,7 +317,7 @@ pub fn raster(
                         if span.font.underline
                             && let Some(rect) = clip.intersect([
                                 left,
-                                y + (run.line_y + 2.) * scale,
+                                y + (run.line_y + glyph.y + 2.) * scale,
                                 width,
                                 scale.max(1.),
                             ])

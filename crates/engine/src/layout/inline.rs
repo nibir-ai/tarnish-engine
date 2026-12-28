@@ -107,16 +107,52 @@ struct Line {
 #[derive(Clone)]
 pub(crate) struct Paragraph {
     buffer: Buffer,
+    strut: Metrics,
     continuation: bool,
     gap_action: Option<Action>,
     lines: Vec<Line>,
     width: Option<Option<f32>>,
 }
 
+fn inline_metrics(f: Font) -> Metrics {
+    Metrics::new(f.size, f.fixed_line_height.unwrap_or(f.size * f.leading))
+}
+
+// CSS 2.2 §10.8.1. Half the leading goes on each side of the font.
+// Include the block's zero-width strut even when all the text is shifted.
+fn line_metrics(line: &LayoutLine, spans: &[Span], strut: Metrics, metrics: Metrics) -> (f32, f32) {
+    if !line
+        .glyphs
+        .iter()
+        .any(|g| spans[g.metadata].font.baseline_shift != 0.)
+    {
+        let height = line.line_height_opt.unwrap_or(metrics.line_height);
+        return ((height + line.max_ascent - line.max_descent) / 2., height);
+    }
+    let bounds = |m: Metrics, shift: f32, s: &Span| {
+        let above = (m.line_height + m.font_size * (s.ascent - s.descent)) / 2. - shift;
+        (above, m.line_height - above)
+    };
+    let mut extents = bounds(strut, 0., &spans[line.glyphs[0].metadata]);
+    for g in &line.glyphs {
+        let span = &spans[g.metadata];
+        let (above, below) = bounds(inline_metrics(span.font), span.font.baseline_shift, span);
+        extents.0 = extents.0.max(above);
+        extents.1 = extents.1.max(below);
+    }
+    (extents.0, extents.0 + extents.1)
+}
+
 impl Paragraph {
-    pub(super) fn new(buffer: Buffer, continuation: bool, gap_action: Option<Action>) -> Self {
+    pub(super) fn new(
+        buffer: Buffer,
+        parent: Font,
+        continuation: bool,
+        gap_action: Option<Action>,
+    ) -> Self {
         Self {
             buffer,
+            strut: inline_metrics(parent),
             continuation,
             gap_action,
             lines: vec![],
@@ -158,7 +194,10 @@ impl Paragraph {
         spans: &mut [Span],
         width: Option<f32>,
     ) -> Size<f32> {
-        if !spans.iter().any(|s| !s.layers.is_empty()) {
+        if !spans
+            .iter()
+            .any(|s| !s.layers.is_empty() || s.font.baseline_shift != 0.)
+        {
             return measure_text(&mut self.buffer, fonts, width);
         }
         let width = width.map(|v| v.max(1.));
@@ -188,11 +227,12 @@ impl Paragraph {
                     for g in &mut line.glyphs {
                         let [left, right] =
                             spans[g.metadata].insets(g.start, g.end, width.unwrap_or_default());
+                        g.y += spans[g.metadata].font.baseline_shift;
                         g.x += left;
                         g.w -= left + right;
                     }
-                    let height = line.line_height_opt.unwrap_or(metrics.line_height);
-                    let baseline = top + (height + line.max_ascent - line.max_descent) / 2.;
+                    let (above, height) = line_metrics(&line, spans, self.strut, metrics);
+                    let baseline = top + above;
                     self.lines.push(Line {
                         index,
                         rtl: shape.rtl,
@@ -316,12 +356,13 @@ pub(super) fn fragments(
             } else {
                 widths.right = 0.;
             }
-            let top = y + run.line_y
+            let top = y + run.line_y + d.font.baseline_shift
                 - (d.font.size * first.ascent).round()
                 - resolve(d.padding.top, width)
                 - widths.top;
             let bottom = y
                 + run.line_y
+                + d.font.baseline_shift
                 + (d.font.size * first.descent).round()
                 + resolve(d.padding.bottom, width)
                 + widths.bottom;

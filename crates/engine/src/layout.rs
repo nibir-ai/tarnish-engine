@@ -324,7 +324,12 @@ impl Flow {
                 .new_leaf_with_context(
                     style,
                     Leaf::Paragraph(
-                        Paragraph::new(buffer, continuation, self.gap_action.take()),
+                        Paragraph::new(
+                            buffer,
+                            self.parent_font,
+                            continuation,
+                            self.gap_action.take(),
+                        ),
                         spans,
                     ),
                 )
@@ -1000,8 +1005,18 @@ impl Builder<'_> {
                                     left = left.min(g.x);
                                     right = right.max(g.x + g.w);
                                 }
+                                let span = &spans[first.metadata];
+                                let (hit_y, height) = if span.font.baseline_shift == 0. {
+                                    (top, run.line_height)
+                                } else {
+                                    let ascent = (span.font.size * span.ascent).round();
+                                    (
+                                        y + run.line_y + first.y - ascent,
+                                        ascent + (span.font.size * span.descent).round(),
+                                    )
+                                };
                                 if let Some(rect) =
-                                    clip.intersect([x + left, top, right - left, run.line_height])
+                                    clip.intersect([x + left, hit_y, right - left, height])
                                 {
                                     self.scene.info.regions.push(Region {
                                         rect,

@@ -179,3 +179,58 @@ fn space_between_two_links_is_outside_both_boxes() {
     assert_eq!(rgb(&pixels, 22, 18), [255; 3]);
     assert!(matches!(info.hit(36.,18.),Some(Action::Follow(url)) if url.path()=="/b"));
 }
+
+fn ink_top(pixels: &[u8], x: usize) -> usize {
+    (0..60)
+        .find(|&y| (x..x + 10).any(|i| rgb(pixels, i, y)[0] < 128))
+        .unwrap()
+}
+
+#[test]
+fn sub_and_sup_shift_glyphs_and_expand_only_their_line() {
+    let mut engine = page("<div>X<sup>X</sup><sub>X</sub>X</div><div>next</div>");
+    let (info, pixels) = engine.render(VIEW).unwrap();
+    let normal = ink_top(&pixels, 0);
+    assert!(ink_top(&pixels, 12) < normal);
+    assert!(ink_top(&pixels, 22) > normal);
+    assert_eq!(ink_top(&pixels, 32), normal);
+    near(info.lines[0].rect[3], 36. + 20. / 3. + 1. + 5.);
+    near(info.lines[1].rect[1], info.lines[0].rect[3]);
+    near(info.lines[1].rect[3], 36.);
+}
+
+#[test]
+fn vertical_align_cascades_and_nested_shifts_are_relative_to_parent() {
+    let mut engine = page(
+        r#"X<sup style="vertical-align:baseline;font-size:20px">X</sup><span style="vertical-align:super"><b style="font-weight:normal">X</b><span style="vertical-align:super">X</span></span><span style="vertical-align:sub">X</span>"#,
+    );
+    let (_, pixels) = engine.render(VIEW).unwrap();
+    let top = |index: usize| ink_top(&pixels, index * 12);
+    assert_eq!(top(0), top(1));
+    assert!(top(3) < top(2) && top(2) < top(0) && top(4) > top(0));
+}
+
+#[test]
+fn isolated_script_keeps_a_parent_strut_and_unitless_leading_scales() {
+    let mut fixed = page("<sup>X</sup>");
+    let mut relative = page(r#"<div style="line-height:1.8"><sup>X</sup></div>"#);
+    let a = fixed.layout(VIEW).lines[0].rect[3];
+    let b = relative.layout(VIEW).lines[0].rect[3];
+    assert!(a > b && b > 36.);
+    near(a - b, (20. - 20. * 0.83) * 1.8 / 2.);
+}
+
+#[test]
+fn shifted_link_targets_follow_the_ink_on_both_sides_of_the_baseline() {
+    let mut engine = page(
+        r#"<sup><a href="up">X</a></sup><sub><a style="background:yellow" href="down">X</a></sub>"#,
+    );
+    let (info, pixels) = engine.render(VIEW).unwrap();
+    let up = ink_top(&pixels, 0) as f32;
+    let down = ink_top(&pixels, 10) as f32;
+    assert!(matches!(info.hit(5., up+1.),Some(Action::Follow(url)) if url.path()=="/up"));
+    assert!(matches!(info.hit(15., down+8.),Some(Action::Follow(url)) if url.path()=="/down"));
+    assert!(info.hit(5., down + 8.).is_none());
+    assert!(info.hit(15., up + 1.).is_none());
+    assert_eq!(rgb(&pixels, 10, down as usize + 5), [255, 255, 0]);
+}

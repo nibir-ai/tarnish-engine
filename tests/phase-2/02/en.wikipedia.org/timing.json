@@ -1,0 +1,26 @@
+{
+  "url": "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+  "utc": "2026-12-28T12:10:51.567+00:00",
+  "tarnished": {
+    "start_ms": 0,
+    "scripts": false,
+    "workarounds": false,
+    "complete": true,
+    "failed": 0,
+    "blocked": 0
+  },
+  "chromium_off": {
+    "start_ms": 0,
+    "status": 200,
+    "event": "load",
+    "ready_ms": 1055
+  },
+  "chromium_on": {
+    "start_ms": 1,
+    "status": 200,
+    "event": "load",
+    "ready_ms": 1144
+  },
+  "screenshot_start_ms": 11719,
+  "screenshot_end_ms": 11850
+}
