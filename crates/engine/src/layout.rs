@@ -1,11 +1,13 @@
 //! Build anonymous inline formatting contexts between block children. Taffy
 //! solves the box tree, calling back into our text and replaced-element sizing.
+mod inline;
 mod table;
 use crate::{
     Action, Element, Engine, PageInfo, Region,
     css::{Color, Computed, Font, ObjectFit, Variables},
 };
 use cosmic_text::{Attrs, Buffer, FontSystem, Metrics, Shaping};
+use inline::{Layer, Paragraph};
 use scraper::ElementRef;
 use taffy::{prelude::*, style::Overflow};
 use url::Url;
@@ -51,16 +53,20 @@ pub enum Content {
         widths: Rect<f32>,
         radius: f32,
     },
-    Text(Buffer, Vec<Span>),
+    Text(Paragraph, Vec<Span>),
     Image(Url),
     Background(Option<Url>, crate::css::Background),
 }
 pub struct Span {
+    ascent: f32,
+    descent: f32,
     anchors: Vec<String>,
     pub text: String,
     pub font: Font,
     pub action: Option<Action>,
-    pub bg: Color,
+    layers: Vec<Layer>,
+    start: usize,
+    end: usize,
 }
 
 fn metrics(f: Font) -> Metrics {
@@ -90,7 +96,7 @@ fn measure_text(buf: &mut Buffer, fonts: &mut FontSystem, width: Option<f32>) ->
     size
 }
 enum Leaf {
-    Paragraph(Buffer, Vec<Span>),
+    Paragraph(Paragraph, Vec<Span>),
     Picture(Url, Size<f32>),
 }
 impl Leaf {
@@ -101,13 +107,13 @@ impl Leaf {
         available: Size<AvailableSpace>,
     ) -> Size<f32> {
         match self {
-            Self::Paragraph(buf, _) => {
+            Self::Paragraph(buf, spans) => {
                 let width = known.width.or(match available.width {
                     AvailableSpace::Definite(w) => Some(w),
                     AvailableSpace::MinContent => Some(1.),
                     AvailableSpace::MaxContent => None,
                 });
-                let size = measure_text(buf, fonts, width);
+                let size = buf.measure(fonts, spans, width);
                 Size {
                     width: known.width.unwrap_or(size.width),
                     height: known.height.unwrap_or(size.height),
@@ -141,6 +147,7 @@ struct Builder<'a> {
     targets: std::collections::HashMap<usize, Action>,
     absolute: Vec<NodeId>,
     inline_rows: Vec<NodeId>,
+    word_budget: usize,
     tree: TaffyTree<Leaf>,
     boxes: std::collections::HashMap<NodeId, BoxData>,
 }
@@ -149,13 +156,18 @@ struct Flow {
     pending_anchors: Vec<String>,
     children: Vec<NodeId>,
     spans: Vec<Span>,
+    layers: Vec<Layer>,
     line: Vec<NodeId>,
+    gaps: Vec<bool>,
+    gap_before: bool,
+    gap_action: Option<Action>,
+    parent_font: Font,
     align: Option<cosmic_text::Align>,
     space: bool,
     separate: bool,
 }
 impl Flow {
-    fn add(&mut self, value: &str, style: &Computed, action: &Option<Action>, bg: Color) {
+    fn add(&mut self, value: &str, style: &Computed, action: &Option<Action>) {
         let mut text = String::new();
         if style.font.pre {
             text.push_str(value);
@@ -165,11 +177,14 @@ impl Flow {
                     text.push(ch);
                     self.space = false;
                 } else if matches!(ch, ' ' | '\t' | '\n' | '\r' | '\x0c') {
+                    if text.is_empty() && self.spans.is_empty() && !self.line.is_empty() {
+                        self.gap_before = true;
+                    }
                     self.space = text
                         .chars()
                         .next_back()
                         .or_else(|| self.spans.last()?.text.chars().next_back())
-                        .is_some_and(|last| last != '\n');
+                        .is_some_and(|last| !matches!(last, '\n' | ' '));
                 } else {
                     if self.space {
                         text.push(' ');
@@ -180,13 +195,24 @@ impl Flow {
             }
         }
         if !text.is_empty() {
-            self.spans.push(Span {
-                anchors: std::mem::take(&mut self.pending_anchors),
-                text,
-                font: style.font,
-                action: action.clone(),
-                bg,
-            });
+            self.push_span(text, style.font, action);
+        }
+    }
+
+    fn push_span(&mut self, text: String, font: Font, action: &Option<Action>) {
+        self.spans.push(Span {
+            ascent: 0.,
+            descent: 0.,
+            start: 0,
+            end: 0,
+            anchors: std::mem::take(&mut self.pending_anchors),
+            text,
+            font,
+            action: action.clone(),
+            layers: self.layers.clone(),
+        });
+        for layer in &mut self.layers {
+            layer.first = false;
         }
     }
     // Keep pure text in a single shaped paragraph. When an atomic inline
@@ -196,9 +222,18 @@ impl Flow {
         if self.line.is_empty() {
             return;
         }
+        let gap = self.line_spacing(b);
         let style = Style {
             display: Display::Flex,
-            flex_wrap: FlexWrap::Wrap,
+            flex_wrap: if self.parent_font.nowrap {
+                FlexWrap::NoWrap
+            } else {
+                FlexWrap::Wrap
+            },
+            gap: Size {
+                width: length(gap),
+                height: zero(),
+            },
             align_items: AlignItems::END,
             justify_content: match self.align {
                 Some(cosmic_text::Align::Center) => JustifyContent::CENTER,
@@ -213,6 +248,9 @@ impl Flow {
         }
         self.children.push(row);
         self.line.clear();
+        self.gaps.clear();
+        self.gap_before = false;
+        self.gap_action = None;
     }
     fn text_node(&mut self, b: &mut Builder, in_line: bool) {
         self.space = false;
@@ -220,6 +258,39 @@ impl Flow {
             return;
         }
         let spans = std::mem::take(&mut self.spans);
+        // Bound extra flex items for untrusted, arbitrarily long paragraphs.
+        let breaks = || {
+            spans
+                .iter()
+                .map(|s| s.text.matches(' ').count())
+                .sum::<usize>()
+        };
+        if in_line
+            && !spans
+                .iter()
+                .any(|s| s.font.pre || s.font.nowrap || s.text.contains('\n'))
+            && let Some(left) = b.word_budget.checked_sub(breaks())
+        {
+            b.word_budget = left;
+            self.mixed_text(b, spans);
+        } else {
+            self.paragraph(b, spans, in_line);
+        }
+    }
+
+    fn paragraph(&mut self, b: &mut Builder, mut spans: Vec<Span>, in_line: bool) {
+        if in_line {
+            self.gaps.push(std::mem::take(&mut self.gap_before));
+        }
+        let mut offset = 0;
+        for span in &mut spans {
+            span.start = offset;
+            offset = span
+                .text
+                .rsplit_once('\n')
+                .map_or(offset + span.text.len(), |(_, tail)| tail.len());
+            span.end = offset;
+        }
         let f = spans[0].font;
         let fonts = &mut b.engine.fonts;
         let mut buffer = Buffer::new(fonts, metrics(f));
@@ -242,6 +313,7 @@ impl Flow {
             display: Display::FlowRoot,
             ..Default::default()
         };
+        let continuation = in_line && self.line.last().is_some_and(|id| !b.boxes.contains_key(id));
         let nodes = if in_line {
             &mut self.line
         } else {
@@ -249,7 +321,13 @@ impl Flow {
         };
         nodes.push(
             b.tree
-                .new_leaf_with_context(style, Leaf::Paragraph(buffer, spans))
+                .new_leaf_with_context(
+                    style,
+                    Leaf::Paragraph(
+                        Paragraph::new(buffer, continuation, self.gap_action.take()),
+                        spans,
+                    ),
+                )
                 .unwrap(),
         );
     }
@@ -482,6 +560,7 @@ impl Builder<'_> {
             style.layout.min_size.width = zero();
         }
         let mut local = Flow {
+            parent_font: style.font,
             align: style.font.align,
             separate: matches!(style.layout.display, Display::Flex | Display::Grid),
             ..Default::default()
@@ -490,9 +569,17 @@ impl Builder<'_> {
         let positioned_start = self.absolute.len();
         if atomic {
             style.layout.align_self = style.vertical_align;
+            let trailing = outer.space;
             outer.text_node(self, true);
+            outer.gap_before |= trailing;
         } else if block && !absolute {
             outer.flush(self);
+        }
+        // A collapsed space before an inline belongs to the enclosing run.
+        // Keep it outside the child's decoration, underline and pointer target.
+        if !block && outer.space {
+            outer.push_span(" ".into(), parent.0, inherited);
+            outer.space = false;
         }
         let flow = if block { &mut local } else { &mut *outer };
         // Inline elements share a paragraph. Carry nested anchor names to
@@ -507,7 +594,7 @@ impl Builder<'_> {
         {
             flow.pending_anchors.push(name.to_string());
         }
-        let bg = if block { [0; 4] } else { style.background };
+        let decorated = !block && flow.open_inline(&style, &action);
         if tag == "svg"
             && let Some(url) = doc.image_url(el)
             && let Some(source) = self.engine.inline_svg.get_mut(&url)
@@ -548,7 +635,7 @@ impl Builder<'_> {
             None
         };
         if matches!(tag, "img" | "svg") && picture.is_none() {
-            flow.add(el.attr("alt").unwrap_or_default(), &style, &action, bg);
+            flow.add(el.attr("alt").unwrap_or_default(), &style, &action);
         } else if tag == "svg" {
             // SVG contents are an isolated image, never additional HTML boxes.
         } else if tag == "input" {
@@ -564,7 +651,6 @@ impl Builder<'_> {
                     .unwrap_or_default(),
                 &style,
                 &action,
-                bg,
             );
         } else if tag == "select" {
             let options = || {
@@ -575,7 +661,7 @@ impl Builder<'_> {
                 .find(|e| e.attr("selected").is_some())
                 .or_else(|| options().next())
             {
-                flow.add(&doc.text(selected), &style, &action, bg);
+                flow.add(&doc.text(selected), &style, &action);
             }
         } else {
             if summary {
@@ -586,7 +672,7 @@ impl Builder<'_> {
                     .attr("open")
                     .is_some()
                     ^ self.engine.toggled.contains(&key);
-                flow.add(if open { "▾ " } else { "▸ " }, &style, &action, bg);
+                flow.add(if open { "▾ " } else { "▸ " }, &style, &action);
             }
             if tag == "li" && style.font.markers {
                 let marker = if el
@@ -601,7 +687,7 @@ impl Builder<'_> {
                 } else {
                     "• ".to_owned()
                 };
-                flow.add(&marker, &style, &action, bg);
+                flow.add(&marker, &style, &action);
             }
             let closed = if tag == "details" {
                 el.child_elements()
@@ -618,7 +704,7 @@ impl Builder<'_> {
                     continue;
                 }
                 if let Some(text) = child.value().as_text() {
-                    flow.add(text, &style, &action, bg);
+                    flow.add(text, &style, &action);
                 } else if let Some(element) = ElementRef::wrap(child) {
                     self.visit(
                         element,
@@ -629,6 +715,9 @@ impl Builder<'_> {
                     );
                 }
             }
+        }
+        if decorated {
+            flow.close_inline();
         }
         if !block {
             return;
@@ -647,9 +736,11 @@ impl Builder<'_> {
         if style.shrink
             && !atomic
             && local.children.len() == 1
-            && let Some(Leaf::Paragraph(buf, _)) = self.tree.get_node_context_mut(local.children[0])
+            && let Some(Leaf::Paragraph(buf, spans)) =
+                self.tree.get_node_context_mut(local.children[0])
         {
-            style.layout.size.width = length(measure_text(buf, &mut self.engine.fonts, None).width);
+            style.layout.size.width =
+                length(buf.measure(&mut self.engine.fonts, spans, None).width);
             style.layout.max_size.width = percent(1.0_f32);
         }
         let id = if let Some(Leaf::Picture(url, size)) = picture {
@@ -690,6 +781,8 @@ impl Builder<'_> {
         if absolute {
             self.absolute.push(id);
         } else if atomic {
+            outer.gaps.push(std::mem::take(&mut outer.gap_before));
+            outer.gap_action = None;
             outer.line.push(id);
         } else {
             outer.children.push(id);
@@ -723,8 +816,8 @@ impl Builder<'_> {
     // or a box without a visible line uses its bottom margin edge instead.
     fn baseline(&mut self, node: NodeId) -> Option<f32> {
         let width = self.tree.layout(node).unwrap().size.width;
-        if let Some(Leaf::Paragraph(buf, _)) = self.tree.get_node_context_mut(node) {
-            measure_text(buf, &mut self.engine.fonts, Some(width));
+        if let Some(Leaf::Paragraph(buf, spans)) = self.tree.get_node_context_mut(node) {
+            buf.measure(&mut self.engine.fonts, spans, Some(width));
             return buf.layout_runs().last().map(|r| r.line_y.round());
         }
         let style = self.tree.style(node).unwrap();
@@ -872,7 +965,7 @@ impl Builder<'_> {
             let mut clip = clip;
             let content = match leaf {
                 Leaf::Paragraph(buf, spans) => {
-                    measure_text(buf, &mut self.engine.fonts, Some(l.size.width));
+                    buf.measure(&mut self.engine.fonts, spans, Some(l.size.width));
                     for run in buf.layout_runs() {
                         let top = y + run.line_top;
                         if top >= clip.bottom || top + run.line_height <= clip.top {
@@ -883,8 +976,9 @@ impl Builder<'_> {
                             && let Some(line) = visible_line(&run, x, top, clip, self.text_budget)
                         {
                             self.text_budget -= line.text.len().max(run.glyphs.len());
-                            self.scene.info.lines.push(line);
+                            buf.record_line(&mut self.scene.info, line);
                         }
+                        inline::fragments(&mut self.scene, &run, spans, [x, y, l.size.width], clip);
                         let mut start = 0;
                         while start < run.glyphs.len() {
                             let first = &run.glyphs[start];
@@ -897,7 +991,9 @@ impl Builder<'_> {
                             for name in spans[first.metadata].anchors.drain(..) {
                                 self.scene.info.anchors.entry(name).or_insert(top as u32);
                             }
-                            if let Some(action) = &spans[first.metadata].action {
+                            if let Some(action) = &spans[first.metadata].action
+                                && !spans[first.metadata].has_box_target(action)
+                            {
                                 let mut left = f32::MAX;
                                 let mut right = f32::MIN;
                                 for g in &run.glyphs[start..end] {
@@ -1057,6 +1153,7 @@ pub fn build(engine: &mut Engine, size: [u32; 2]) -> Scene {
         engine,
         absolute: vec![],
         inline_rows: vec![],
+        word_budget: 6000,
         tree: TaffyTree::new(),
         scene,
         text_budget: 120000,

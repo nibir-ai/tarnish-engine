@@ -314,12 +314,6 @@ pub fn raster(
                         let span = &spans[glyph.metadata];
                         let left = x + glyph.x * scale;
                         let width = glyph.w * scale;
-                        if span.bg[3] != 0
-                            && let Some(rect) =
-                                clip.intersect([left, top, width, run.line_height * scale])
-                        {
-                            fill(p, rect, span.bg, 0., None);
-                        }
                         if span.font.underline
                             && let Some(rect) = clip.intersect([
                                 left,
