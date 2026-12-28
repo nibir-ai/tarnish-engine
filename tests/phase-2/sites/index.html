@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tarnished · Live page comparisons</title>
+<style>
+* { box-sizing:border-box }
+body { background:#f6f5f1; color:#242522; font:16px/1.5 system-ui,sans-serif; margin:0 auto; padding:0 3vw 5rem; max-width:3490px }
+h1 { font:600 clamp(30px,3vw,54px)/1.1 Georgia,serif; margin:1.5em 0 .3em }
+p { margin:.5em 0 }
+a { color:#205f68; text-underline-offset:3px }
+header { padding-bottom:1.2em }
+nav { display:flex; flex-wrap:wrap; gap:.5em 1.2em; font-size:.88em; margin-top:1em }
+#scale { accent-color:#205f68 }
+label { cursor:pointer }
+main { overflow-x:auto; margin-top:1em }
+.grid { min-width:920px }
+#scale:checked ~ main .grid { width:3336px }
+h2 { margin:1em 0 .45em; font-size:1.15em }
+h2 span { font:normal 14px monospace; color:#5b645e; margin-right:.9em }
+.row { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px }
+.row a { display:block; background:#fff; text-decoration:none; box-shadow:0 1px 3px #0002 }
+img { display:block; width:100%; height:auto }
+strong { display:block; background:#263331; color:#fff; padding:.55rem .9rem; font-size:14px; font-weight:500 }
+.row a:first-child strong { background:#1b5c63 }
+section { margin-bottom:2.6em; scroll-margin-top:1em }
+@media print { section { break-inside:avoid } .grid { min-width:0 } nav,label,input { display:none } }
+</style>
+<header id="top">
+<h1>Live page comparisons</h1>
+<p>12 sites · 1100 × 790 · 1× scale · <a href="timing.json">Run timings</a></p>
+<p>Compare the first two columns for rendering differences. The third shows what Chromium displayed with scripts enabled at the same trigger. Select any capture to open its original PNG.</p>
+<nav>
+<a href="#crates.io">crates.io</a>
+<a href="#docs.rs">Docs.rs</a>
+<a href="#en.wikipedia.org">Wikipedia · Rust article</a>
+<a href="#example.com">Example Domain</a>
+<a href="#github.com">GitHub · rust-lang/rust</a>
+<a href="#news.ycombinator.com">Hacker News</a>
+<a href="#www.bbc.com">BBC</a>
+<a href="#www.google.com">Google</a>
+<a href="#www.mozilla.org">Mozilla</a>
+<a href="#www.rust-lang.org">Rust</a>
+<a href="#www.wikipedia.org">Wikipedia · portal</a>
+<a href="#www.youtube.com">YouTube</a>
+</nav>
+</header>
+<input type="checkbox" id="scale"> <label for="scale">Show at original size and scroll horizontally</label>
+<main><div class="grid">
+<section id="crates.io">
+<h2><span>01</span>crates.io</h2>
+<div class="row">
+<a href="crates.io/tarnished.png"><strong>Tarnished · Workarounds off · JS off</strong><img src="crates.io/tarnished.png" width="1100" height="790" alt="crates.io in Tarnished · Workarounds off · JS off"></a>
+<a href="crates.io/chromium-off.png"><strong>Chromium · JS off</strong><img src="crates.io/chromium-off.png" width="1100" height="790" alt="crates.io in Chromium · JS off"></a>
+<a href="crates.io/chromium-on.png"><strong>Chromium · JS on</strong><img src="crates.io/chromium-on.png" width="1100" height="790" alt="crates.io in Chromium · JS on"></a>
+</div>
+</section>
+<section id="docs.rs">
+<h2><span>02</span>Docs.rs</h2>
+<div class="row">
+<a href="docs.rs/tarnished.png"><strong>Tarnished · Workarounds off · JS off</strong><img src="docs.rs/tarnished.png" width="1100" height="790" alt="Docs.rs in Tarnished · Workarounds off · JS off"></a>
+<a href="docs.rs/chromium-off.png"><strong>Chromium · JS off</strong><img src="docs.rs/chromium-off.png" width="1100" height="790" alt="Docs.rs in Chromium · JS off"></a>
+<a href="docs.rs/chromium-on.png"><strong>Chromium · JS on</strong><img src="docs.rs/chromium-on.png" width="1100" height="790" alt="Docs.rs in Chromium · JS on"></a>
+</div>
+</section>
+<section id="en.wikipedia.org">
+<h2><span>03</span>Wikipedia · Rust article</h2>
+<div class="row">
+<a href="en.wikipedia.org/tarnished.png"><strong>Tarnished · Workarounds off · JS off</strong><img src="en.wikipedia.org/tarnished.png" width="1100" height="790" alt="Wikipedia · Rust article in Tarnished · Workarounds off · JS off"></a>
+<a href="en.wikipedia.org/chromium-off.png"><strong>Chromium · JS off</strong><img src="en.wikipedia.org/chromium-off.png" width="1100" height="790" alt="Wikipedia · Rust article in Chromium · JS off"></a>
+<a href="en.wikipedia.org/chromium-on.png"><strong>Chromium · JS on</strong><img src="en.wikipedia.org/chromium-on.png" width="1100" height="790" alt="Wikipedia · Rust article in Chromium · JS on"></a>
+</div>
+</section>
+<section id="example.com">
+<h2><span>04</span>Example Domain</h2>
+<div class="row">
+<a href="example.com/tarnished.png"><strong>Tarnished · Workarounds off · JS off</strong><img src="example.com/tarnished.png" width="1100" height="790" alt="Example Domain in Tarnished · Workarounds off · JS off"></a>
+<a href="example.com/chromium-off.png"><strong>Chromium · JS off</strong><img src="example.com/chromium-off.png" width="1100" height="790" alt="Example Domain in Chromium · JS off"></a>
+<a href="example.com/chromium-on.png"><strong>Chromium · JS on</strong><img src="example.com/chromium-on.png" width="1100" height="790" alt="Example Domain in Chromium · JS on"></a>
+</div>
+</section>
+<section id="github.com">
+<h2><span>05</span>GitHub · rust-lang/rust</h2>
+<div class="row">
+<a href="github.com/tarnished.png"><strong>Tarnished · Workarounds off · JS off</strong><img src="github.com/tarnished.png" width="1100" height="790" alt="GitHub · rust-lang/rust in Tarnished · Workarounds off · JS off"></a>
+<a href="github.com/chromium-off.png"><strong>Chromium · JS off</strong><img src="github.com/chromium-off.png" width="1100" height="790" alt="GitHub · rust-lang/rust in Chromium · JS off"></a>
+<a href="github.com/chromium-on.png"><strong>Chromium · JS on</strong><img src="github.com/chromium-on.png" width="1100" height="790" alt="GitHub · rust-lang/rust in Chromium · JS on"></a>
+</div>
+</section>
+<section id="news.ycombinator.com">
+<h2><span>06</span>Hacker News</h2>
+<div class="row">
+<a href="news.ycombinator.com/tarnished.png"><strong>Tarnished · Workarounds off · JS off</strong><img src="news.ycombinator.com/tarnished.png" width="1100" height="790" alt="Hacker News in Tarnished · Workarounds off · JS off"></a>
+<a href="news.ycombinator.com/chromium-off.png"><strong>Chromium · JS off</strong><img src="news.ycombinator.com/chromium-off.png" width="1100" height="790" alt="Hacker News in Chromium · JS off"></a>
+<a href="news.ycombinator.com/chromium-on.png"><strong>Chromium · JS on</strong><img src="news.ycombinator.com/chromium-on.png" width="1100" height="790" alt="Hacker News in Chromium · JS on"></a>
+</div>
+</section>
+<section id="www.bbc.com">
+<h2><span>07</span>BBC</h2>
+<div class="row">
+<a href="www.bbc.com/tarnished.png"><strong>Tarnished · Workarounds off · JS off</strong><img src="www.bbc.com/tarnished.png" width="1100" height="790" alt="BBC in Tarnished · Workarounds off · JS off"></a>
+<a href="www.bbc.com/chromium-off.png"><strong>Chromium · JS off</strong><img src="www.bbc.com/chromium-off.png" width="1100" height="790" alt="BBC in Chromium · JS off"></a>
+<a href="www.bbc.com/chromium-on.png"><strong>Chromium · JS on</strong><img src="www.bbc.com/chromium-on.png" width="1100" height="790" alt="BBC in Chromium · JS on"></a>
+</div>
+</section>
+<section id="www.google.com">
+<h2><span>08</span>Google</h2>
+<div class="row">
+<a href="www.google.com/tarnished.png"><strong>Tarnished · Workarounds off · JS off</strong><img src="www.google.com/tarnished.png" width="1100" height="790" alt="Google in Tarnished · Workarounds off · JS off"></a>
+<a href="www.google.com/chromium-off.png"><strong>Chromium · JS off</strong><img src="www.google.com/chromium-off.png" width="1100" height="790" alt="Google in Chromium · JS off"></a>
+<a href="www.google.com/chromium-on.png"><strong>Chromium · JS on</strong><img src="www.google.com/chromium-on.png" width="1100" height="790" alt="Google in Chromium · JS on"></a>
+</div>
+</section>
+<section id="www.mozilla.org">
+<h2><span>09</span>Mozilla</h2>
+<div class="row">
+<a href="www.mozilla.org/tarnished.png"><strong>Tarnished · Workarounds off · JS off</strong><img src="www.mozilla.org/tarnished.png" width="1100" height="790" alt="Mozilla in Tarnished · Workarounds off · JS off"></a>
+<a href="www.mozilla.org/chromium-off.png"><strong>Chromium · JS off</strong><img src="www.mozilla.org/chromium-off.png" width="1100" height="790" alt="Mozilla in Chromium · JS off"></a>
+<a href="www.mozilla.org/chromium-on.png"><strong>Chromium · JS on</strong><img src="www.mozilla.org/chromium-on.png" width="1100" height="790" alt="Mozilla in Chromium · JS on"></a>
+</div>
+</section>
+<section id="www.rust-lang.org">
+<h2><span>10</span>Rust</h2>
+<div class="row">
+<a href="www.rust-lang.org/tarnished.png"><strong>Tarnished · Workarounds off · JS off</strong><img src="www.rust-lang.org/tarnished.png" width="1100" height="790" alt="Rust in Tarnished · Workarounds off · JS off"></a>
+<a href="www.rust-lang.org/chromium-off.png"><strong>Chromium · JS off</strong><img src="www.rust-lang.org/chromium-off.png" width="1100" height="790" alt="Rust in Chromium · JS off"></a>
+<a href="www.rust-lang.org/chromium-on.png"><strong>Chromium · JS on</strong><img src="www.rust-lang.org/chromium-on.png" width="1100" height="790" alt="Rust in Chromium · JS on"></a>
+</div>
+</section>
+<section id="www.wikipedia.org">
+<h2><span>11</span>Wikipedia · portal</h2>
+<div class="row">
+<a href="www.wikipedia.org/tarnished.png"><strong>Tarnished · Workarounds off · JS off</strong><img src="www.wikipedia.org/tarnished.png" width="1100" height="790" alt="Wikipedia · portal in Tarnished · Workarounds off · JS off"></a>
+<a href="www.wikipedia.org/chromium-off.png"><strong>Chromium · JS off</strong><img src="www.wikipedia.org/chromium-off.png" width="1100" height="790" alt="Wikipedia · portal in Chromium · JS off"></a>
+<a href="www.wikipedia.org/chromium-on.png"><strong>Chromium · JS on</strong><img src="www.wikipedia.org/chromium-on.png" width="1100" height="790" alt="Wikipedia · portal in Chromium · JS on"></a>
+</div>
+</section>
+<section id="www.youtube.com">
+<h2><span>12</span>YouTube</h2>
+<div class="row">
+<a href="www.youtube.com/tarnished.png"><strong>Tarnished · Workarounds off · JS off</strong><img src="www.youtube.com/tarnished.png" width="1100" height="790" alt="YouTube in Tarnished · Workarounds off · JS off"></a>
+<a href="www.youtube.com/chromium-off.png"><strong>Chromium · JS off</strong><img src="www.youtube.com/chromium-off.png" width="1100" height="790" alt="YouTube in Chromium · JS off"></a>
+<a href="www.youtube.com/chromium-on.png"><strong>Chromium · JS on</strong><img src="www.youtube.com/chromium-on.png" width="1100" height="790" alt="YouTube in Chromium · JS on"></a>
+</div>
+</section>
+</div></main>
+<a href="#top">Back to sites</a>
+</html>

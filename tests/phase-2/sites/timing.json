@@ -1,0 +1,322 @@
+{
+  "chromium": "159.0.8154.112",
+  "playwright": "1.66.1",
+  "viewport": [
+    1100,
+    790
+  ],
+  "sites": [
+    {
+      "url": "https://crates.io/",
+      "utc": "2026-12-28T11:49:03.820+00:00",
+      "tarnished": {
+        "start_ms": 0,
+        "scripts": false,
+        "workarounds": false,
+        "complete": true,
+        "failed": 0,
+        "blocked": 0
+      },
+      "chromium_off": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 1102
+      },
+      "chromium_on": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 1308
+      },
+      "screenshot_start_ms": 1426,
+      "screenshot_end_ms": 1759
+    },
+    {
+      "url": "https://docs.rs/",
+      "utc": "2026-12-28T11:49:05.767+00:00",
+      "tarnished": {
+        "start_ms": 0,
+        "scripts": false,
+        "workarounds": false,
+        "complete": true,
+        "failed": 0,
+        "blocked": 0
+      },
+      "chromium_off": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 485
+      },
+      "chromium_on": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 657
+      },
+      "screenshot_start_ms": 731,
+      "screenshot_end_ms": 791
+    },
+    {
+      "url": "https://en.wikipedia.org/wiki/Rust_(programming_language)",
+      "utc": "2026-12-28T11:49:06.806+00:00",
+      "tarnished": {
+        "start_ms": 0,
+        "scripts": false,
+        "workarounds": false,
+        "complete": true,
+        "failed": 0,
+        "blocked": 0
+      },
+      "chromium_off": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 917
+      },
+      "chromium_on": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 987
+      },
+      "screenshot_start_ms": 9735,
+      "screenshot_end_ms": 9816
+    },
+    {
+      "url": "https://example.com/",
+      "utc": "2026-12-28T11:49:16.981+00:00",
+      "tarnished": {
+        "start_ms": 0,
+        "scripts": false,
+        "workarounds": false,
+        "complete": true,
+        "failed": 0,
+        "blocked": 0
+      },
+      "chromium_off": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 146
+      },
+      "chromium_on": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 183
+      },
+      "screenshot_start_ms": 293,
+      "screenshot_end_ms": 347
+    },
+    {
+      "url": "https://github.com/rust-lang/rust",
+      "utc": "2026-12-28T11:49:17.521+00:00",
+      "tarnished": {
+        "start_ms": 0,
+        "scripts": false,
+        "workarounds": false,
+        "complete": true,
+        "failed": 0,
+        "blocked": 0
+      },
+      "chromium_off": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 468
+      },
+      "chromium_on": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 634
+      },
+      "screenshot_start_ms": 3198,
+      "screenshot_end_ms": 3267
+    },
+    {
+      "url": "https://news.ycombinator.com/",
+      "utc": "2026-12-28T11:49:21.079+00:00",
+      "tarnished": {
+        "start_ms": 0,
+        "scripts": false,
+        "workarounds": false,
+        "complete": true,
+        "failed": 0,
+        "blocked": 0
+      },
+      "chromium_off": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 1425
+      },
+      "chromium_on": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 1438
+      },
+      "screenshot_start_ms": 1698,
+      "screenshot_end_ms": 1761
+    },
+    {
+      "url": "https://www.bbc.com/",
+      "utc": "2026-12-28T11:49:23.226+00:00",
+      "tarnished": {
+        "start_ms": 0,
+        "scripts": false,
+        "workarounds": false,
+        "complete": true,
+        "failed": 12,
+        "blocked": 0
+      },
+      "chromium_off": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 626
+      },
+      "chromium_on": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 2455
+      },
+      "screenshot_start_ms": 15267,
+      "screenshot_end_ms": 15389
+    },
+    {
+      "url": "https://www.google.com/",
+      "utc": "2026-12-28T11:49:38.924+00:00",
+      "tarnished": {
+        "start_ms": 0,
+        "scripts": false,
+        "workarounds": false,
+        "complete": true,
+        "failed": 0,
+        "blocked": 0
+      },
+      "chromium_off": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 608
+      },
+      "chromium_on": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 831
+      },
+      "screenshot_start_ms": 708,
+      "screenshot_end_ms": 804
+    },
+    {
+      "url": "https://www.mozilla.org/en-US/",
+      "utc": "2026-12-28T11:49:39.936+00:00",
+      "tarnished": {
+        "start_ms": 0,
+        "scripts": false,
+        "workarounds": false,
+        "complete": true,
+        "failed": 0,
+        "blocked": 0
+      },
+      "chromium_off": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 263
+      },
+      "chromium_on": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 2318
+      },
+      "screenshot_start_ms": 3401,
+      "screenshot_end_ms": 3462
+    },
+    {
+      "url": "https://www.rust-lang.org/",
+      "utc": "2026-12-28T11:49:43.628+00:00",
+      "tarnished": {
+        "start_ms": 0,
+        "scripts": false,
+        "workarounds": false,
+        "complete": true,
+        "failed": 0,
+        "blocked": 0
+      },
+      "chromium_off": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 919
+      },
+      "chromium_on": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 919
+      },
+      "screenshot_start_ms": 777,
+      "screenshot_end_ms": 968
+    },
+    {
+      "url": "https://www.wikipedia.org/",
+      "utc": "2026-12-28T11:49:44.763+00:00",
+      "tarnished": {
+        "start_ms": 0,
+        "scripts": false,
+        "workarounds": false,
+        "complete": true,
+        "failed": 0,
+        "blocked": 0
+      },
+      "chromium_off": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 1048
+      },
+      "chromium_on": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 716
+      },
+      "screenshot_start_ms": 1437,
+      "screenshot_end_ms": 1504
+    },
+    {
+      "url": "https://www.youtube.com/",
+      "utc": "2026-12-28T11:49:46.539+00:00",
+      "tarnished": {
+        "start_ms": 0,
+        "scripts": false,
+        "workarounds": false,
+        "complete": true,
+        "failed": 1,
+        "blocked": 0
+      },
+      "chromium_off": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 821
+      },
+      "chromium_on": {
+        "start_ms": 1,
+        "status": 200,
+        "event": "load",
+        "ready_ms": 2369
+      },
+      "screenshot_start_ms": 963,
+      "screenshot_end_ms": 1012
+    }
+  ]
+}
