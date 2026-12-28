@@ -94,7 +94,7 @@ impl Default for State {
             tabs: vec![],
             selected: 0,
             provider: Provider::default(),
-            theme: tarnish_engine::PageTheme::Dark,
+            theme: tarnish_engine::PageTheme::Original,
             split_keys: ['H', 'V', 'G', 'U'],
             ram: Default::default(),
             extensions: vec![],
@@ -257,6 +257,23 @@ impl Profile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn new_profiles_use_original_colors_and_saved_choices_survive() {
+        use tarnish_engine::PageTheme::{Dark, Light, Original};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let open = || Profile::at(tmp.path().into()).unwrap();
+        assert_eq!(open().state.theme, Original);
+        assert_eq!(Profile::private().state.theme, Original);
+        for theme in [Dark, Light, Original] {
+            let mut profile = open();
+            profile.change().theme = theme;
+            profile.flush().unwrap();
+            drop(profile);
+            assert_eq!(open().state.theme, theme);
+        }
+    }
+
     #[test]
     fn profile_roundtrip_lock_and_recovery() {
         let tmp = tempfile::tempdir().unwrap();

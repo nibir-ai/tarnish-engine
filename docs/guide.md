@@ -53,7 +53,7 @@ This is an estimated budget. Shared memory can count more than once and running 
 
 ## Page colors
 
-New profiles start with dark page colors. Use the moon or sun in the toolbar to switch web pages between dark and light. In narrow windows, use the page color command in the menu. **Settings → Page colors → Original** restores author colors. The choice applies across the profile. Tarnished adjusts text, backgrounds and borders while preserving image pixels and the browser interface. Check the original view if text over a background image becomes difficult to read.
+New profiles and private windows start with each site’s original colors. Existing profiles keep their saved choice. Use the moon or sun in the toolbar to switch web pages between dark and light. In narrow windows, use the page color command in the menu. **Settings → Page colors → Original** restores author colors. The choice applies across the profile. Tarnished adjusts text, backgrounds and borders while preserving image pixels and the browser interface. Check the original view if text over a background image becomes difficult to read.
 
 ## Extensions
 

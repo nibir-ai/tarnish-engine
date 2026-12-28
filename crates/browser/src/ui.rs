@@ -2315,11 +2315,12 @@ mod tests {
             app.splits[0],
             split::Tree::Pair { across: false, .. }
         ));
-        click(&ctx, &mut app, pos2(731., 68.));
-        assert_eq!(app.profile.state.theme, tarnish_engine::PageTheme::Light);
-        input(&ctx, &mut app, vec![]);
+        assert_eq!(app.profile.state.theme, tarnish_engine::PageTheme::Original);
         click(&ctx, &mut app, pos2(731., 68.));
         assert_eq!(app.profile.state.theme, tarnish_engine::PageTheme::Dark);
+        input(&ctx, &mut app, vec![]);
+        click(&ctx, &mut app, pos2(731., 68.));
+        assert_eq!(app.profile.state.theme, tarnish_engine::PageTheme::Light);
         input(&ctx, &mut app, vec![key(Key::N, Modifiers::COMMAND)]);
         assert_eq!(app.spawn_window.as_ref().unwrap().as_str(), HOME);
     }
