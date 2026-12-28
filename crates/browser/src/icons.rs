@@ -1,10 +1,19 @@
 use eframe::egui::*;
-pub const INK: Color32 = Color32::from_rgb(29, 51, 61);
-pub const TEAL: Color32 = Color32::from_rgb(22, 108, 111);
-pub const CORAL: Color32 = Color32::from_rgb(236, 113, 68);
-pub const HOVER: Color32 = Color32::from_rgb(221, 231, 231);
+pub const INK: Color32 = Color32::from_rgb(241, 235, 218);
+pub const ACCENT: Color32 = Color32::from_rgb(228, 192, 122);
+pub const HOVER: Color32 = Color32::from_rgb(62, 56, 44);
+pub const SURFACE: Color32 = Color32::from_rgb(36, 36, 33);
+pub const BASE: Color32 = Color32::from_rgb(21, 22, 20);
+pub const MUTED: Color32 = Color32::from_rgb(187, 182, 166);
+pub const STRIP: Color32 = Color32::from_rgb(26, 27, 25);
+pub const DIVIDER: Color32 = Color32::from_rgb(77, 74, 64);
+pub const DANGER: Color32 = Color32::from_rgb(255, 165, 135);
 #[derive(Copy, Clone)]
 pub enum Icon {
+    Tabs,
+    Split,
+    Detach,
+    Theme(bool),
     Back,
     Forward,
     Refresh,
@@ -12,14 +21,11 @@ pub enum Icon {
     Plus,
     Close,
     Menu,
-    Shield,
-    Key,
     Download,
     Globe,
-    Search,
-    Go,
+    Folder,
     Star(bool),
-    Code,
+    Clock,
     Bookmarks,
     Lock,
     Info,
@@ -32,32 +38,46 @@ pub fn icon(p: &Painter, c: Pos2, size: f32, which: Icon, color: Color32) {
     let line = |coords: &[(f32, f32)]| {
         p.line(coords.iter().map(|&(x, y)| pt(x, y)).collect(), stroke);
     };
-    let poly = |coords: &[(f32, f32)], fill: Color32| {
-        p.add(Shape::convex_polygon(
-            coords.iter().map(|&(x, y)| pt(x, y)).collect(),
-            fill,
-            Stroke::NONE,
-        ));
-    };
     match which {
-        Icon::Shield => {
-            line(&[
-                (12., 2.),
-                (20., 5.),
-                (20., 11.),
-                (18., 16.),
-                (12., 22.),
-                (6., 16.),
-                (4., 11.),
-                (4., 5.),
-                (12., 2.),
-            ]);
-            line(&[(8., 11.), (11., 14.), (16., 8.)]);
+        Icon::Detach => {
+            line(&[(10., 4.), (3., 4.), (3., 21.), (20., 21.), (20., 14.)]);
+            line(&[(13., 3.), (21., 3.), (21., 11.)]);
+            line(&[(21., 3.), (10., 14.)]);
         }
-        Icon::Key => {
-            p.circle_stroke(pt(7., 14.), 5., stroke);
-            line(&[(12., 14.), (22., 14.), (22., 18.)]);
-            line(&[(18., 14.), (18., 17.)]);
+        Icon::Split => {
+            p.rect_stroke(
+                Rect::from_min_max(pt(2., 4.), pt(22., 20.)),
+                3,
+                stroke,
+                StrokeKind::Inside,
+            );
+            line(&[(12., 4.), (12., 20.)]);
+        }
+        Icon::Tabs => line(&[(5., 9.), (12., 16.), (19., 9.)]),
+        Icon::Theme(true) => {
+            p.circle_stroke(c, 4.5 * sc, stroke);
+            for i in 0..8 {
+                let v = Vec2::angled(i as f32 * std::f32::consts::FRAC_PI_4) * sc;
+                p.line_segment([c + v * 7.5, c + v * 10.], stroke);
+            }
+        }
+        Icon::Theme(false) => {
+            line(&[
+                (10., 2.),
+                (6., 4.),
+                (3., 8.),
+                (2.5, 12.),
+                (4., 17.),
+                (8., 20.5),
+                (13., 21.5),
+                (18., 20.),
+                (21., 16.),
+                (16., 16.),
+                (12., 14.),
+                (9., 10.),
+                (9., 6.),
+                (10., 2.),
+            ]);
         }
         Icon::Download => {
             line(&[(12., 2.), (12., 15.)]);
@@ -65,20 +85,24 @@ pub fn icon(p: &Painter, c: Pos2, size: f32, which: Icon, color: Color32) {
             line(&[(3., 15.), (3., 21.), (21., 21.), (21., 15.)]);
         }
         Icon::Logo => {
-            let copper = Color32::from_rgb(204, 133, 60);
-            let gold = Color32::from_rgb(255, 215, 145);
-            let dark = Color32::from_rgb(36, 24, 21);
-            p.circle_filled(c, size * 0.42, dark);
-            p.circle_stroke(c, size * 0.395, Stroke::new(sc, copper));
-            poly(&[(10.7, 8.), (12., 7.), (13.3, 8.), (12., 23.5)], gold);
-            p.line_segment([pt(12., 1.), pt(12., 9.)], Stroke::new(sc * 1.3, gold));
-            p.circle_filled(pt(12., 2.), sc * 1.55, copper);
-            p.line(
-                vec![pt(5., 10.), pt(12., 8.), pt(19., 10.)],
-                Stroke::new(sc * 1.2, copper),
-            );
+            // A broken solar disk and the point of light above its horizon.
+            let arc = (0..=32)
+                .map(|i| {
+                    let a = -1.03 + i as f32 * 5.20 / 32.;
+                    pt(12. + 9. * a.cos(), 12.5 + 9. * a.sin())
+                })
+                .collect();
+            p.line(arc, Stroke::new(2. * sc, ACCENT));
+            for (x, y) in [(12., 0.), (18., 10.), (12., 19.), (6., 10.)] {
+                let (dx, dy) = if x == 12. { (1.9, 0.) } else { (0., 1.9) };
+                p.add(Shape::convex_polygon(
+                    vec![pt(x, y), pt(12. - dx, 10. - dy), pt(12. + dx, 10. + dy)],
+                    ACCENT,
+                    Stroke::NONE,
+                ));
+            }
         }
-        Icon::Back | Icon::Forward | Icon::Go => {
+        Icon::Back | Icon::Forward => {
             let a = if matches!(which, Icon::Back) { -1. } else { 1. };
             line(&[(12. - a * 8., 12.), (12. + a * 8., 12.)]);
             line(&[(12. + a, 5.), (12. + a * 8., 12.), (12. + a, 19.)]);
@@ -124,9 +148,17 @@ pub fn icon(p: &Painter, c: Pos2, size: f32, which: Icon, color: Color32) {
             p.add(Shape::ellipse_stroke(c, vec2(4., 9.) * sc, stroke));
             line(&[(3., 12.), (21., 12.)]);
         }
-        Icon::Search => {
-            p.circle_stroke(pt(10., 10.), 7. * sc, stroke);
-            line(&[(15., 15.), (21., 21.)]);
+        Icon::Folder => {
+            line(&[
+                (2., 6.),
+                (2., 4.),
+                (9., 4.),
+                (11., 7.),
+                (22., 7.),
+                (22., 20.),
+                (2., 20.),
+                (2., 6.),
+            ]);
         }
         Icon::Star(full) => {
             let pts: Vec<_> = (0..10)
@@ -155,10 +187,9 @@ pub fn icon(p: &Painter, c: Pos2, size: f32, which: Icon, color: Color32) {
             (5., 21.),
             (5., 3.),
         ]),
-        Icon::Code => {
-            line(&[(7., 6.), (1., 12.), (7., 18.)]);
-            line(&[(17., 6.), (23., 12.), (17., 18.)]);
-            line(&[(14., 3.), (10., 21.)]);
+        Icon::Clock => {
+            p.circle_stroke(c, 9. * sc, stroke);
+            line(&[(12., 6.), (12., 12.), (16., 14.)]);
         }
         Icon::Lock => {
             p.rect_stroke(
@@ -184,20 +215,40 @@ pub fn icon(p: &Painter, c: Pos2, size: f32, which: Icon, color: Color32) {
         }
     }
 }
+pub fn focus_ring(ui: &Ui, response: &Response) {
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            response.rect.shrink(1.),
+            4,
+            Stroke::new(1.6_f32, ACCENT),
+            StrokeKind::Inside,
+        );
+    }
+}
 pub fn button(ui: &mut Ui, c: Pos2, kind: Icon, enabled: bool, tip: &str) -> bool {
     let rect = Rect::from_center_size(c, vec2(31., 31.));
-    let response = ui.interact(rect, ui.id().with(tip), Sense::click());
+    let response = ui.interact(
+        rect,
+        ui.id().with(tip),
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, tip));
     if enabled && response.hovered() {
-        ui.painter().rect_filled(rect, 9, HOVER);
+        ui.painter().rect_filled(rect, 4, HOVER);
     }
     let color = if !enabled {
-        Color32::from_gray(184)
+        Color32::from_gray(121)
     } else if matches!(kind, Icon::Star(true)) {
-        TEAL
+        ACCENT
     } else {
         INK
     };
     icon(ui.painter(), c, 19., kind, color);
+    focus_ring(ui, &response);
     enabled
         && response
             .on_hover_text(tip)

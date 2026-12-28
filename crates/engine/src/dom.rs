@@ -1,5 +1,5 @@
 //! A stable element index shared by the script realm, layout and hit testing.
-use ego_tree::{NodeId, iter::Edge};
+use ego_tree::NodeId;
 use scraper::{ElementRef, Html, Selector};
 use std::{cell::RefCell, collections::HashMap};
 use url::Url;
@@ -11,9 +11,6 @@ pub struct Document {
     pub url: Url,
     ids: Vec<NodeId>,
     index: HashMap<NodeId, usize>,
-    // Replacing textContent hides the original subtree. Keep the source tree
-    // alive so that wrappers retained by script keep their identity.
-    pub replacements: RefCell<HashMap<usize, String>>,
     pub console: RefCell<Vec<String>>,
 }
 impl Document {
@@ -41,7 +38,6 @@ impl Document {
             url,
             ids,
             index,
-            replacements: RefCell::default(),
             console: RefCell::default(),
         }
     }
@@ -56,6 +52,29 @@ impl Document {
         (!value.is_empty())
             .then(|| self.base.join(value).ok())
             .flatten()
+    }
+    pub fn link(&self, el: ElementRef) -> Option<Url> {
+        let link = self.url(el, "href")?;
+        // The HTML search endpoint wraps result URLs in a script-only
+        // redirect page. Resolve the real target for hover, copy and click.
+        // Never initiate navigation just because a page contains a redirect.
+        if self.url.host_str() == Some("html.duckduckgo.com")
+            && self.url.scheme() == "https"
+            && self.url.port().is_none()
+            && self.url.path() == "/html/"
+            && link.host_str() == Some("duckduckgo.com")
+            && link.scheme() == "https"
+            && link.port().is_none()
+            && link.path() == "/l/"
+            && link.username().is_empty()
+            && link.password().is_none()
+            && link.as_str().len() <= 8192
+            && let Some((_, raw)) = link.query_pairs().find(|(key, _)| key == "uddg")
+        {
+            let target = Url::parse(&raw).ok()?;
+            return matches!(target.scheme(), "https" | "http").then_some(target);
+        }
+        Some(link)
     }
     // Surface immediate same-origin fallback links for an explicit navigation.
     // A page must not initiate an unbounded refresh loop in the browser.
@@ -88,40 +107,138 @@ impl Document {
         })
     }
     pub fn live(&self, el: ElementRef) -> bool {
-        let edits = self.replacements.borrow();
-        if !el.ancestors().any(|a| a.id() == self.html.tree.root().id()) {
-            return false;
-        }
-        edits.is_empty()
-            || !el
-                .ancestors()
-                .filter_map(ElementRef::wrap)
-                .any(|e| edits.contains_key(&self.id(e)))
+        el.ancestors().any(|a| a.id() == self.html.tree.root().id())
     }
     pub fn text(&self, el: ElementRef) -> String {
-        let edits = self.replacements.borrow();
-        if edits.is_empty() {
-            return el.text().collect();
+        el.text().collect()
+    }
+    // Retained JS wrappers continue to refer to detached nodes. Build text
+    // nodes directly so that assigning textContent never parses markup.
+    pub fn set_text(&mut self, id: usize, value: String) {
+        if value.len() > 512 * 1024 {
+            return;
         }
-        let mut out = String::new();
-        let mut skip = None;
-        for edge in el.traverse() {
-            match edge {
-                Edge::Open(n) if skip.is_none() => {
-                    if let Some(text) = n.value().as_text() {
-                        out.push_str(text);
-                    } else if let Some(e) = ElementRef::wrap(n)
-                        && let Some(text) = edits.get(&self.id(e))
+        let tree = &mut self.html.tree;
+        let root = self.ids[id];
+        while let Some(child) = tree.get(root).unwrap().first_child().map(|n| n.id()) {
+            tree.get_mut(child).unwrap().detach();
+        }
+        if !value.is_empty() {
+            tree.get_mut(root)
+                .unwrap()
+                .append(scraper::Node::Text(scraper::node::Text {
+                    text: value.into(),
+                }));
+        }
+    }
+    pub fn create(&mut self, name: &str) -> Option<usize> {
+        use html5ever::{QualName, ns};
+        if self.ids.len() >= 32000
+            || name.len() > 128
+            || !name.starts_with(|ch: char| ch.is_ascii_alphabetic())
+            || !name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.' | b':'))
+        {
+            return None;
+        }
+        let el = scraper::node::Element::new(QualName::new(None, ns!(html), name.into()), vec![]);
+        let node = self.html.tree.orphan(scraper::Node::Element(el)).id();
+        let id = self.ids.len();
+        self.ids.push(node);
+        self.index.insert(node, id);
+        Some(id)
+    }
+    pub fn detach(&mut self, id: usize) {
+        let node = self.ids[id];
+        if self.html.root_element().id() != node {
+            self.html.tree.get_mut(node).unwrap().detach()
+        }
+    }
+    // Select one supported source. A picture can contain alternatives for
+    // both the screen size and the codecs the server expects us to decode.
+    pub fn responsive_image(&self, el: ElementRef, viewport: f32) -> Option<Url> {
+        if el.value().name() != "img" {
+            return None;
+        }
+        let target_width = el
+            .attr("width")
+            .and_then(|s| s.parse::<u32>().ok())
+            .filter(|w| *w > 0)
+            .map_or(viewport, |w| viewport.min(w as f32));
+        let choose = |source: ElementRef| {
+            let set = source
+                .attr("data-srcset")
+                .or_else(|| source.attr("srcset"))?;
+            if set.len() > 65536 || set.contains("data:") {
+                return None;
+            }
+            set.split(',')
+                .take(32)
+                .filter_map(|item| {
+                    let mut parts = item.split_whitespace();
+                    let path = parts.next()?;
+                    let descriptor = parts.next().unwrap_or("1x");
+                    let density = if let Some(w) = descriptor.strip_suffix('w') {
+                        w.parse::<u32>().ok()? as f32 / target_width.max(1.)
+                    } else {
+                        let d = descriptor.strip_suffix('x')?.parse::<f32>().ok()?;
+                        if d > 1.
+                            && source == el
+                            && el
+                                .attr("src")
+                                .is_some_and(|src| !src.is_empty() && !src.starts_with("data:"))
+                        {
+                            return None;
+                        }
+                        d
+                    };
+                    if !density.is_finite()
+                        || density <= 0.
+                        || parts.next().is_some()
+                        || path.len() > 8192
                     {
-                        out.push_str(text);
-                        skip = Some(n.id());
+                        return None;
                     }
+                    let url = self.base.join(path).ok()?;
+                    if !matches!(url.scheme(), "http" | "https" | "file") {
+                        return None;
+                    }
+                    Some((density, url))
+                })
+                .min_by(|(a, _), (b, _)| match (*a >= 1., *b >= 1.) {
+                    (true, true) => a.total_cmp(b),
+                    _ => b.total_cmp(a),
+                })
+                .map(|(_, url)| url)
+        };
+        if let Some(picture) = el
+            .parent()
+            .and_then(ElementRef::wrap)
+            .filter(|e| e.value().name() == "picture")
+        {
+            for source in picture.child_elements().take(32).take_while(|s| *s != el) {
+                if source.value().name() == "source"
+                    && matches!(
+                        source.attr("type"),
+                        None | Some(
+                            "image/webp"
+                                | "image/png"
+                                | "image/jpeg"
+                                | "image/gif"
+                                | "image/svg+xml"
+                        )
+                    )
+                    && source
+                        .attr("media")
+                        .is_none_or(|m| crate::css::media_matches(m, viewport))
+                    && let Some(url) = choose(source)
+                {
+                    return Some(url);
                 }
-                Edge::Close(n) if skip == Some(n.id()) => skip = None,
-                _ => {}
             }
         }
-        out
+        choose(el)
     }
     pub fn image_url(&self, el: ElementRef) -> Option<Url> {
         if el.value().name() == "svg" {
@@ -193,7 +310,6 @@ impl Document {
             children.reverse();
         }
         if position == "replace" {
-            self.replacements.borrow_mut().remove(&id);
             while let Some(child) = tree
                 .get(target)
                 .and_then(|e| e.first_child())
@@ -219,6 +335,9 @@ impl Document {
         let (Some(&a), Some(&b)) = (self.ids.get(id), self.ids.get(child)) else {
             return;
         };
+        if self.html.root_element().id() == b {
+            return;
+        }
         let tree = &mut self.html.tree;
         if tree.get(a).unwrap().ancestors().any(|n| n.id() == b) {
             return;

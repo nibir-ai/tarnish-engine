@@ -1,4 +1,4 @@
-html,body,div,main,section,article,aside,header,footer,nav,address,figure,figcaption,form,fieldset,details,summary,blockquote,p,pre,hr,ul,ol,li,dl,dt,dd,h1,h2,h3,h4,h5,h6,table,tbody,thead,tfoot,tr { display:block }
+html,body,div,main,section,article,aside,header,footer,nav,address,figure,figcaption,form,fieldset,details,summary,blockquote,p,pre,hr,ul,ol,li,dl,dt,dd,h1,h2,h3,h4,h5,h6 { display:block }
 head,script,style,template,link,meta,title,source,iframe,[hidden],input[type=hidden] { display:none }
 body { margin:8px }
 h1,h2,h3,h4,h5,h6,b,strong,th { font-weight:bold }
@@ -19,8 +19,12 @@ u {text-decoration:underline}
 button,input,textarea,select {display:inline-block; background:#f3f4f6; border:1px solid #abafb7; padding:5px 12px; font-family:sans-serif; font-size:14px; border-radius:4px}
 img,svg {display:inline-block; max-width:100%}
 hr {height:1px; background:#bbb; margin:.5em 0}
-tr {display:flex;align-items:flex-start}
-td,th {display:block;flex-grow:1}
+table {display:table; text-align:start}
+center > table, table[align=center] {margin-inline:auto}
+caption {display:table-caption;text-align:center}
+thead,tbody,tfoot {display:table-row-group}
+tr {display:table-row;align-items:flex-start}
+td,th {display:table-cell;flex-grow:1}
 center {display:block;text-align:center}
 
 select {white-space:nowrap; box-sizing:content-box}

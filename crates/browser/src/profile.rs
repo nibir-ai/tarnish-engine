@@ -56,6 +56,8 @@ pub struct Visit {
 
 #[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
 pub struct SavedTab {
+    #[serde(default)]
+    pub pinned: bool,
     pub url: Url,
     pub zoom: f32,
     pub scroll: u32,
@@ -71,9 +73,14 @@ pub struct State {
     pub tabs: Vec<SavedTab>,
     pub selected: usize,
     pub provider: Provider,
+    pub theme: tarnish_engine::PageTheme,
+    pub split_keys: [char; 4],
+    pub ram: crate::memory::Limit,
+    pub extensions: Vec<crate::extensions::Installed>,
     pub zoom: f32,
     pub cookies: bool,
     pub show_shortcuts: bool,
+    pub show_landscape: bool,
     pub images: bool,
     pub filter_exceptions: std::collections::HashSet<String>,
 }
@@ -87,9 +94,14 @@ impl Default for State {
             tabs: vec![],
             selected: 0,
             provider: Provider::default(),
+            theme: tarnish_engine::PageTheme::Dark,
+            split_keys: ['H', 'V', 'G', 'U'],
+            ram: Default::default(),
+            extensions: vec![],
             zoom: 1.,
             cookies: false,
             show_shortcuts: true,
+            show_landscape: true,
             images: true,
             filter_exceptions: Default::default(),
         }
@@ -260,9 +272,13 @@ mod tests {
             "discard",
         );
         p.change().restore = true;
+        p.change().theme = tarnish_engine::PageTheme::Dark;
+        p.change().ram = crate::memory::Limit::Four;
+        p.change().split_keys = ['L', 'V', 'G', 'U'];
         p.save_tabs(
             vec![SavedTab {
                 url: u,
+                pinned: true,
                 zoom: 1.2,
                 scroll: 150,
             }],
@@ -275,6 +291,10 @@ mod tests {
         assert_eq!(p.state.history[0].title, "second");
         assert_eq!(p.state.bookmarks[0].1, "saved");
         assert_eq!(p.state.tabs[0].scroll, 150);
+        assert!(p.state.tabs[0].pinned);
+        assert_eq!(p.state.theme, tarnish_engine::PageTheme::Dark);
+        assert_eq!(p.state.ram, crate::memory::Limit::Four);
+        assert_eq!(p.state.split_keys, ['L', 'V', 'G', 'U']);
         drop(p);
         let path = tmp.path().join("profile-v1.json");
         fs::write(&path, b"broken").unwrap();

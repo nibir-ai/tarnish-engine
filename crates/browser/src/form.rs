@@ -33,6 +33,9 @@ impl Search {
             focus: true,
         })
     }
+    pub fn edited(&self) -> bool {
+        self.text != self.spec.initial
+    }
     pub fn typed_query(&self) -> Option<String> {
         // Only a fresh, user-entered search can be offered to another provider.
         // Never derive the terms from the resulting URL or a hidden control.
@@ -81,6 +84,7 @@ impl Search {
         viewport: Rect,
         zoom: f32,
         scroll: f32,
+        dark: bool,
     ) -> bool {
         let Some(region) = page
             .regions
@@ -105,25 +109,44 @@ impl Search {
                 .layout(Layout::left_to_right(Align::Center)),
         );
         child.set_clip_rect(ui.clip_rect().intersect(viewport).intersect(rect));
-        child.painter().rect_filled(rect, 2., Color32::WHITE);
-        if self.focus {
-            child.memory_mut(|m| m.request_focus(self.id));
-            self.focus = false;
-        }
-        let field = child.add(
-            TextEdit::singleline(&mut self.text)
-                .id(self.id)
-                .char_limit(self.spec.max_length)
-                .desired_width(rect.width())
-                .min_size(rect.size())
-                .margin(Margin::symmetric((6. * zoom) as i8, 0))
-                .vertical_align(Align::Center)
-                .frame(false)
-                .font(FontId::proportional((h * 0.56).clamp(12., 22.) * zoom))
-                .text_color(Color32::from_rgb(25, 32, 37)),
+        child.painter().rect_filled(
+            rect,
+            2.,
+            if dark {
+                Color32::from_gray(32)
+            } else {
+                Color32::WHITE
+            },
         );
+        let focus = std::mem::take(&mut self.focus);
+        if focus {
+            child.memory_mut(|m| m.request_focus(self.id));
+        }
+        let mut output = TextEdit::singleline(&mut self.text)
+            .id(self.id)
+            .char_limit(self.spec.max_length)
+            .desired_width(rect.width())
+            .min_size(rect.size())
+            .margin(Margin::symmetric((6. * zoom) as i8, 0))
+            .vertical_align(Align::Center)
+            .frame(false)
+            .font(FontId::proportional((h * 0.56).clamp(12., 22.) * zoom))
+            .text_color(if dark {
+                Color32::WHITE
+            } else {
+                Color32::from_rgb(25, 32, 37)
+            })
+            .show(&mut child);
+        if focus && !output.response.changed() {
+            output
+                .state
+                .cursor
+                .set_char_range(Some(text::CCursorRange::select_all(&output.galley)));
+            output.state.store(ui.ctx(), self.id);
+        }
+        let field = output.response;
         let border = if field.has_focus() {
-            Stroke::new(2_f32, Color32::from_rgb(18, 111, 112))
+            Stroke::new(2_f32, crate::icons::ACCENT)
         } else {
             Stroke::new(1_f32, Color32::from_gray(150))
         };
@@ -196,5 +219,36 @@ mod tests {
             search.address(None).unwrap().as_str(),
             "https://example.org/q?lang=en&query=a%26b+100%25"
         );
+    }
+}
+
+#[cfg(test)]
+mod provider_tests {
+    use super::*;
+    #[test]
+    fn html_search_replaces_the_query_without_replaying_post_controls() {
+        let html = r#"<form action="/html/" name="x" method="post"><input type="text" name="q" value="old" id="search_form_input_homepage">
+          <input type="hidden" name="token" value="private"><input type="submit" id="search_button_homepage"></form>"#;
+        for host in ["html.duckduckgo.com", "unrelated.example"] {
+            let url = Url::parse(&format!("https://{host}/html/?q=old")).unwrap();
+            let mut engine = tarnish_engine::Engine::parse(url.clone(), html);
+            engine.load(Default::default(), false);
+            let info = engine.layout(tarnish_engine::View::new(800, 500));
+            if host == "unrelated.example" {
+                assert!(info.searches.is_empty());
+                continue;
+            }
+            assert!(
+                info.regions
+                    .iter()
+                    .any(|r| r.action == Action::Submit(0, 1))
+            );
+            let mut field = Search::new(&url, 0, info.searches[0].clone()).unwrap();
+            field.text = "new & different".into();
+            assert_eq!(
+                field.address(Some(1)).unwrap().as_str(),
+                "https://html.duckduckgo.com/html/?q=new+%26+different"
+            );
+        }
     }
 }

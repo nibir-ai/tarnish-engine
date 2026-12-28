@@ -1,10 +1,14 @@
-# The Tarnish engravings
+# Tarnished artwork
 
-The name comes from the Tarnished in *Elden Ring*. [Ryoku](https://ryoku.dev/) inspired the blackletter, engraved surfaces and use of motion throughout the page. The sentinel, buildings, instruments and dragons are original vector drawings.
+The browser takes its name from the Tarnished in *Elden Ring*. The [new tab landscape](../assets/landscape.jpg) is an original ImageGen illustration of a traveller overlooking a ruined aqueduct. The [generation prompt](../assets/landscape-prompt.txt) is also embedded in the JPEG. The browser loads the scene from the executable. The title uses the bundled [Grenze Gotisch](../assets/type/OFL.txt). The [launcher icon](../assets/tarnish.svg) pairs a broken solar disk with a point of light.
 
-The [Rust example](../crates/browser/examples/engrave) composes the drawings into eleven pairs of standalone SVGs. The README selects an ink or parchment palette with a `picture` element. Each file contains its own paths, lettering and CSS. Animations stop when the viewer requests reduced motion. The browser executable never invokes this example.
+## Archived engravings
 
-## Rebuild
+[Ryoku](https://ryoku.dev/) inspired the blackletter, engraved surfaces and use of motion in the original README. The sentinel, buildings, instruments and dragons are original vector drawings.
+
+The [Rust example](../crates/browser/examples/engrave) composes the drawings into eleven pairs of standalone SVGs. These archived illustrations come in ink and parchment versions. Each file contains its own paths, lettering and CSS. Animations stop when the viewer requests reduced motion. The browser executable never invokes this example.
+
+### Rebuild
 
 From the workspace root, run the following command with the locked dependencies.
 
@@ -16,7 +20,7 @@ Use `cargo run --locked --example engrave -- --check` to compare the committed S
 
 Edit the drawings and geometry in [the example directory](../crates/browser/examples/engrave). Rebuild before committing the corresponding files under [art](art). The output needs no installed fonts or network connection to regenerate once Cargo has the dependencies.
 
-## How the drawings work
+### How the drawings work
 
 | Plate | Construction |
 | --- | --- |

@@ -10,7 +10,7 @@ use std::{
     thread,
     time::Duration,
 };
-use tarnish_engine::{Engine, PageInfo, PageSeed, Resources, View};
+use tarnish_engine::{DataRequest, Engine, PageInfo, PageSeed, Resources, View};
 use url::Url;
 
 fn write_bytes(w: &mut impl Write, b: &[u8]) -> Result<()> {
@@ -86,7 +86,7 @@ fn restrict_renderer() -> Result<()> {
         .restrict_self()?;
     if status.ruleset != RulesetStatus::FullyEnforced {
         eprintln!(
-            "Tarnish renderer restrictions are limited on this kernel ({:?})",
+            "Tarnished renderer restrictions are limited on this kernel ({:?})",
             status.ruleset
         );
     }
@@ -157,6 +157,7 @@ pub fn renderer() -> Result<()> {
     let web = scripts && url_is_web && engine.permits_scripts();
     let mut seed = engine.seed();
     let mut programs = Resources::new();
+    let mut modules = tarnish_engine::ModuleGraph::default();
     let mut script_urls = std::collections::HashSet::new();
     if web {
         let requests = engine.script_requests();
@@ -167,15 +168,44 @@ pub fn renderer() -> Result<()> {
     send(&mut out, &seed)?;
     out.flush()?;
     let hide: Vec<String> = recv(&mut input)?;
+    let injection: crate::extensions::Injection = recv(&mut input)?;
+    engine.set_user_css(injection.css);
     engine.hide(hide.clone());
     engine.load(Resources::new(), scripts && !url_is_web);
     let mut last_layout = None;
     while let Ok(message) = recv::<Message>(&mut input) {
         let Draw { view, click } = match message {
             Message::Draw(draw) => draw,
+            Message::Response(id, status, url) => {
+                let data = read_bytes(&mut input, 1024 * 1024)?;
+                if web {
+                    engine.data_response(id, status, &url, &data);
+                    engine.hide(hide.clone());
+                    last_layout = None;
+                }
+                continue;
+            }
+            Message::Tick => {
+                if engine.run_due_tasks() {
+                    engine.hide(hide.clone());
+                    last_layout = None;
+                }
+                continue;
+            }
+            Message::Imports => {
+                let requests = if web {
+                    modules.discover(&engine, &programs)
+                } else {
+                    Vec::new()
+                };
+                script_urls.extend(requests.iter().cloned());
+                send(&mut out, &requests)?;
+                out.flush()?;
+                continue;
+            }
             Message::Finish => {
                 if web {
-                    engine.execute(&programs);
+                    engine.execute_with_content_scripts(&programs, &injection.worlds);
                     programs.clear();
                     engine.hide(hide.clone());
                     last_layout = None;
@@ -199,11 +229,13 @@ pub fn renderer() -> Result<()> {
         if let Some(id) = click {
             engine.click(id);
         }
+        let wake = engine.next_wake_ms();
+        let requests = engine.take_data_requests();
         let (info, pixels) = engine.render(view).context("Viewport too large")?;
-        let size = (view.width, view.height, view.reader);
+        let size = (view.width, view.height, view.reader, view.theme);
         // Scrolling reuses hit regions and the inspector tree on both sides.
         let changed = last_layout != Some(size) || click.is_some();
-        send(&mut out, &changed.then_some(info))?;
+        send(&mut out, &(changed.then_some(info), wake, requests))?;
         last_layout = Some(size);
         write_bytes(&mut out, &pixels)?;
         out.flush()?;
@@ -212,9 +244,18 @@ pub fn renderer() -> Result<()> {
 }
 #[derive(Serialize, Deserialize)]
 enum Message {
+    Response(u32, u16, String),
+    Tick,
+    Imports,
     Finish,
     Assets(Vec<Url>),
     Draw(Draw),
+}
+struct DataReply {
+    id: u32,
+    status: u16,
+    url: String,
+    body: Vec<u8>,
 }
 pub struct Session {
     loader: Loader,
@@ -225,11 +266,18 @@ pub struct Session {
     seen: std::collections::HashSet<Url>,
     waves: u8,
     initialized: bool,
+    allow_data: bool,
+    module_rounds: u8,
+    imports_left: usize,
+    request_count: usize,
+    pending_data: std::collections::VecDeque<DataRequest>,
+    data: Option<mpsc::Receiver<DataReply>>,
     pub url: Url,
     input: ChildStdin,
     output: ChildStdout,
     watch: mpsc::Sender<bool>,
     metadata: Option<Arc<PageInfo>>,
+    wake: Option<std::time::Instant>,
 }
 impl Session {
     pub fn begin(loader: Loader, url: Url, scripts: bool) -> Result<Self> {
@@ -270,12 +318,18 @@ impl Session {
             let _ = process.kill();
             let _ = process.wait();
         });
+        let allow_data = scripts
+            && url.scheme() == "https"
+            && loader
+                .script_origins
+                .contains(&url.origin().ascii_serialization());
         let mut session = Self {
             url,
             input,
             output,
             watch,
             metadata: None,
+            wake: None,
             loader,
             incoming: None,
             started,
@@ -284,6 +338,12 @@ impl Session {
             seen: Default::default(),
             waves: 0,
             initialized: false,
+            allow_data,
+            module_rounds: 0,
+            imports_left: 16,
+            request_count: 0,
+            pending_data: Default::default(),
+            data: None,
         };
         session.watch.send(true)?;
         send(&mut session.input, &(&session.url, scripts))?;
@@ -301,6 +361,12 @@ impl Session {
         }
         let hide = session.loader.blocker.cosmetic(&session.url, &seed);
         send(&mut session.input, &hide)?;
+        let injection = crate::extensions::Injection::for_page(
+            &session.loader.extensions,
+            &session.url,
+            scripts,
+        );
+        send(&mut session.input, &injection)?;
         session.watch.send(false)?;
         if let Some(data) = image {
             let (tx, rx) = mpsc::channel();
@@ -311,7 +377,36 @@ impl Session {
         Ok(session)
     }
     pub fn loading(&self) -> bool {
-        self.incoming.is_some()
+        self.incoming.is_some() || self.data.is_some()
+    }
+    fn start_data(&mut self) {
+        if self.data.is_some()
+            || self
+                .loader
+                .cancelled
+                .load(std::sync::atomic::Ordering::Relaxed)
+        {
+            return;
+        }
+        let Some(req) = self.pending_data.pop_front() else {
+            return;
+        };
+        let (tx, rx) = mpsc::channel();
+        self.data = Some(rx);
+        let loader = self.loader.clone();
+        let base = self.url.clone();
+        thread::spawn(move || {
+            let (status, url, body) = loader
+                .page_data(&base, req.url)
+                .map(|(status, url, body)| (status, url.to_string(), body))
+                .unwrap_or_default();
+            let _ = tx.send(DataReply {
+                id: req.id,
+                status,
+                url,
+                body,
+            });
+        });
     }
     /// Consume a bounded window of incoming resources. Keep the JS realm intact.
     pub fn pump(&mut self, wait: Duration) -> Result<bool> {
@@ -321,6 +416,24 @@ impl Session {
             .load(std::sync::atomic::Ordering::Relaxed)
         {
             self.incoming = None;
+            self.pending_data.clear();
+            self.data = None;
+            return Ok(true);
+        }
+        if let Some(rx) = &self.data {
+            let reply = match rx.recv_timeout(wait) {
+                Ok(reply) => reply,
+                Err(mpsc::RecvTimeoutError::Timeout) => return Ok(false),
+                Err(_) => anyhow::bail!("Page data worker stopped"),
+            };
+            self.data = None;
+            self.watch.send(true)?;
+            send(
+                &mut self.input,
+                &Message::Response(reply.id, reply.status, reply.url),
+            )?;
+            write_bytes(&mut self.input, &reply.body)?;
+            self.start_data();
             return Ok(true);
         }
         let Some(rx) = &self.incoming else {
@@ -349,6 +462,40 @@ impl Session {
             }
         }
         if self.incoming.is_none() && !self.initialized {
+            // Imported code passes through the same parent-side permission,
+            // type and byte checks as external script tags. The renderer
+            // can only request a bounded number of same-origin sources.
+            if self.allow_data
+                && self.module_rounds < 4
+                && self.imports_left > 0
+                && self.started.elapsed() < Duration::from_secs(20)
+            {
+                self.watch.send(true)?;
+                send(&mut self.input, &Message::Imports)?;
+                let urls: Vec<Url> = recv(&mut self.output)?;
+                self.watch.send(false)?;
+                self.module_rounds += 1;
+                ensure!(urls.len() <= 32, "Too many module requests");
+                let requests: Vec<_> = urls
+                    .into_iter()
+                    .filter(|url| {
+                        url.as_str().len() <= 8192
+                            && url.origin() == self.url.origin()
+                            && crate::loader::validate_web(url).is_ok()
+                            && self.seen.insert(url.clone())
+                    })
+                    .take(self.imports_left)
+                    .map(|url| tarnish_engine::Request {
+                        url,
+                        kind: tarnish_engine::ResourceKind::Script,
+                    })
+                    .collect();
+                if !requests.is_empty() {
+                    self.imports_left -= requests.len();
+                    self.incoming = Some(self.loader.resource_stream(&self.url, requests));
+                    return Ok(true);
+                }
+            }
             self.initialized = true;
             self.watch.send(true)?;
             if !self
@@ -361,14 +508,24 @@ impl Session {
         }
         Ok(!assets.is_empty() || self.incoming.is_none())
     }
-    pub fn draw(&mut self, cmd: Draw) -> Result<Frame> {
+    // Rendering print pages must never start a new wave of network requests.
+    pub fn rasterize(&mut self, cmd: Draw) -> Result<(Arc<PageInfo>, Vec<u8>)> {
         let view = cmd.view;
         let [w, h] = view.pixels().context("Viewport too large")?;
         self.watch.send(true)?;
         send(&mut self.input, &Message::Draw(cmd))?;
-        if let Some(info) =
-            recv::<Option<PageInfo>>(&mut self.output).context("Renderer stopped or timed out")?
-        {
+        let (metadata, delay, requests): (Option<PageInfo>, Option<u32>, Vec<DataRequest>) =
+            recv(&mut self.output).context("Renderer stopped or timed out")?;
+        if !requests.is_empty() {
+            ensure!(
+                self.allow_data && self.initialized && self.request_count + requests.len() <= 16,
+                "Unexpected page data request"
+            );
+            self.request_count += requests.len();
+            self.pending_data.extend(requests);
+        }
+        self.wake = delay.map(|ms| std::time::Instant::now() + Duration::from_millis(ms.into()));
+        if let Some(info) = metadata {
             self.metadata = Some(Arc::new(info));
         }
         let info = self
@@ -379,6 +536,20 @@ impl Session {
         let rgba = read_bytes(&mut self.output, count)?;
         ensure!(rgba.len() == count, "Invalid frame length");
         self.watch.send(false)?;
+        Ok((info, rgba))
+    }
+    pub fn next_wake(&self) -> Option<Duration> {
+        self.wake
+            .map(|at| at.saturating_duration_since(std::time::Instant::now()))
+    }
+    pub fn draw(&mut self, cmd: Draw) -> Result<Frame> {
+        if self.next_wake() == Some(Duration::ZERO) {
+            self.watch.send(true)?;
+            send(&mut self.input, &Message::Tick)?;
+        }
+        let view = cmd.view;
+        let (info, rgba) = self.rasterize(cmd)?;
+        self.start_data();
         if !self.loading()
             && self.waves < 4
             && !info.scripts_running

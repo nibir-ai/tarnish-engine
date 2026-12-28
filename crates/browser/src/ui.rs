@@ -1,11 +1,16 @@
+mod address;
+mod budget;
+mod home;
 mod library;
+mod local;
 mod passwords;
+mod split;
+mod windows;
 use crate::{
     downloads::Downloads,
     profile::{Profile, SavedTab},
 };
 use crate::{
-    horizon,
     icons::*,
     loader::{self, HOME, Loader, TOUR},
     tab::Tab,
@@ -24,36 +29,47 @@ pub fn run(
 ) -> anyhow::Result<()> {
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
-            .with_title("Tarnish")
+            .with_title("Tarnished")
             .with_app_id("tarnish")
             .with_inner_size([1240., 850.])
             .with_min_inner_size([480., 380.]),
         ..Default::default()
     };
     eframe::run_native(
-        "Tarnish",
+        "Tarnished",
         options,
         Box::new(move |cc| {
-            Ok(Box::new(
+            Ok(Box::new(windows::Desktop::new(
                 Browser::new(&cc.egui_ctx, loader, url, scripts)
                     .with_profile(Profile::open(private), restore),
-            ))
+            )))
         }),
     )
-    .map_err(|e| anyhow::anyhow!("Could not open Tarnish: {e}"))
+    .map_err(|e| anyhow::anyhow!("Could not open Tarnished: {e}"))
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum PopupKind {
     Menu,
+    Split,
+    Tabs,
     Privacy,
 }
 struct Browser {
     loader: Loader,
+    memory: crate::memory::Monitor,
+    splits: Vec<split::Tree>,
+    dragging: Option<usize>,
+    spawn_window: Option<Url>,
+    pane_focused: bool,
+    extension_path: String,
+    review: Option<crate::extensions::Extension>,
+    extension_error: String,
+    folder: std::path::PathBuf,
+    printing: Option<crate::print::Progress>,
     scripts: bool,
     tabs: Vec<Tab>,
     active: usize,
-    wallpaper: TextureHandle,
     profile: Profile,
     passwords: passwords::Passwords,
     downloads: Downloads,
@@ -61,16 +77,19 @@ struct Browser {
     library_filter: String,
     closed: Vec<SavedTab>,
     last_save: std::time::Instant,
+    confirm_unload: Option<usize>,
     confirm_quit: bool,
     quitting: bool,
+    landscape: std::sync::Arc<std::sync::OnceLock<TextureHandle>>,
     inspect: bool,
+    console_view: bool,
     focus_bar: bool,
+    suggestions: address::Suggestions,
     popup: Option<PopupKind>,
+    focus_menu: bool,
     message: Option<(String, f64)>,
 }
 const WHITE: Color32 = Color32::WHITE;
-const MUTED: Color32 = Color32::from_rgb(73, 94, 104);
-const STRIP: Color32 = Color32::from_rgb(229, 236, 237);
 fn font(s: f32) -> FontId {
     FontId::proportional(s)
 }
@@ -90,50 +109,136 @@ fn shortened(text: &str, n: usize) -> String {
         text.into()
     }
 }
-fn text_field(
-    ui: &mut Ui,
-    r: Rect,
-    id: Id,
-    value: &mut String,
-    placeholder: &str,
-    focus: bool,
-    sz: f32,
-) -> bool {
-    let mut child = ui.new_child(
-        UiBuilder::new()
-            .max_rect(r)
-            .layout(Layout::left_to_right(Align::Center)),
-    );
-    let mut output = TextEdit::singleline(value)
-        .id(id)
-        .frame(false)
-        .margin(0)
-        .font(font(sz))
-        .text_color(INK)
-        .hint_text(RichText::new(placeholder).color(MUTED))
-        .desired_width(r.width())
-        .show(&mut child);
-    if focus || output.response.gained_focus() {
-        output.response.request_focus();
-        output
-            .state
-            .cursor
-            .set_char_range(Some(text::CCursorRange::select_all(&output.galley)));
-        output.state.store(ui.ctx(), id);
+fn page_error(scheme: &str, failure: &anyhow::Error, reason: &str) -> (&'static str, &'static str) {
+    if reason.starts_with("This tab was unloaded") {
+        ("Tab unloaded", "Reload this tab to resume browsing.")
+    } else if reason == "Loading stopped." || reason == "Cancelled" {
+        ("Loading stopped", "Try again to restart the request.")
+    } else if reason.contains("RAM budget") {
+        (
+            "RAM budget reached",
+            "Close unused tabs or change the RAM budget in Settings, then try again.",
+        )
+    } else if reason.contains("Blocked by Tarnished") {
+        (
+            "Request blocked",
+            "Review the blocked request in Site protection.",
+        )
+    } else if reason == "Unsupported page address" {
+        (
+            "Unknown address",
+            "Enter a web address or open about:home for a new tab.",
+        )
+    } else if failure.to_string().contains("renderer") || scheme == "about" {
+        (
+            "Renderer unavailable",
+            "Try again. If the problem continues, restart Tarnished and reopen this page.",
+        )
+    } else if scheme == "file" {
+        (
+            "Cannot open this file",
+            "Check that the file exists and you have permission to read it, or choose another file.",
+        )
+    } else if failure.chain().any(|e| {
+        e.downcast_ref::<reqwest::Error>()
+            .is_some_and(reqwest::Error::is_timeout)
+            || e.downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::TimedOut)
+    }) {
+        (
+            "Connection timed out",
+            "The site took too long to respond. Try again in a moment. If other sites are slow too, check your connection.",
+        )
+    } else if failure.chain().any(|e| {
+        e.downcast_ref::<reqwest::Error>()
+            .is_some_and(reqwest::Error::is_connect)
+    }) {
+        (
+            "Couldn’t connect to this site",
+            "Check the site address and port. If the address is correct, the site may be offline.",
+        )
+    } else if reason.contains("offers a file") {
+        (
+            "This address offers a file",
+            "Download the file to open it in another application.",
+        )
+    } else if reason.contains("redirect") {
+        (
+            "Redirect failed",
+            "Check the page address and try the original site.",
+        )
+    } else {
+        (
+            "Cannot open this page",
+            "Check the address and your connection. Site protection shows recent requests.",
+        )
     }
-    output.response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
+}
+fn compact_panel(ctx: &Context) -> bool {
+    ctx.content_rect().width() < 720.
+}
+fn panel_frame() -> Frame {
+    Frame::new()
+        .fill(SURFACE)
+        .inner_margin(14)
+        .stroke(Stroke::new(1_f32, DIVIDER))
+}
+fn command(ui: &mut Ui, name: &str, shortcut: &str, symbol: Option<Icon>) -> bool {
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(
+        vec2(width, if symbol.is_some() { 38. } else { 28. }),
+        Sense::click(),
+    );
+    response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, name));
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+    let p = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
+    if response.hovered() || response.has_focus() {
+        p.rect_filled(rect, 4, HOVER);
+    }
+    let mut left = rect.left_center() + vec2(8., 0.);
+    if let Some(kind) = symbol
+        && width > 175.
+    {
+        icon(&p, left + vec2(10., 0.), 19., kind, ACCENT);
+        left.x += 32.;
+    }
+    let label = p.text(
+        left,
+        Align2::LEFT_CENTER,
+        name,
+        font(if symbol.is_some() { 15. } else { 14. }),
+        INK,
+    );
+    let hint = p.layout_no_wrap(shortcut.to_owned(), font(13.), MUTED);
+    if label.right() + hint.size().x + 24. <= rect.right() {
+        p.galley(
+            rect.right_center() - vec2(hint.size().x + 9., hint.size().y / 2.),
+            hint,
+            MUTED,
+        );
+    }
+    focus_ring(ui, &response);
+    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
 }
 impl Browser {
     fn private_window(&mut self, ctx: &Context) {
-        let result = std::env::current_exe()
-            .and_then(|path| std::process::Command::new(path).arg("--private").spawn());
+        if !self.permit(crate::memory::WINDOW, "Opening a private window") {
+            return;
+        }
+        let result = std::env::current_exe().and_then(|path| {
+            std::process::Command::new(path)
+                .arg("--private")
+                .env("TARNISH_PRIVATE_RAM", self.profile.state.ram.label())
+                .spawn()
+        });
         if result.is_err() {
             self.notify(ctx, "Could not open a private window");
         }
         self.popup = None;
     }
     fn new(ctx: &Context, loader: Loader, url: Url, scripts: bool) -> Self {
-        ctx.set_visuals(Visuals::light());
         let mut fonts = FontDefinitions::default();
         fonts.font_data.insert(
             "Grenze".into(),
@@ -143,19 +248,69 @@ impl Browser {
             .families
             .insert(FontFamily::Name("Grenze".into()), vec!["Grenze".into()]);
         ctx.set_fonts(fonts);
+        let mut visuals = Visuals::dark();
+        visuals.override_text_color = Some(INK);
+        visuals.weak_text_color = Some(MUTED);
+        visuals.panel_fill = SURFACE;
+        visuals.window_fill = SURFACE;
+        visuals.window_stroke = Stroke::new(1_f32, DIVIDER);
+        visuals.extreme_bg_color = BASE;
+        visuals.faint_bg_color = STRIP;
+        visuals.code_bg_color = BASE;
+        visuals.hyperlink_color = ACCENT;
+        visuals.warn_fg_color = ACCENT;
+        visuals.error_fg_color = DANGER;
+        visuals.selection.bg_fill = Color32::from_rgb(98, 77, 43);
+        visuals.selection.stroke = Stroke::new(1_f32, ACCENT);
+        visuals.text_cursor.stroke.color = ACCENT;
+        visuals.widgets.noninteractive.bg_stroke = Stroke::new(1_f32, DIVIDER);
+        visuals.widgets.noninteractive.fg_stroke.color = INK;
+        let widgets = &mut visuals.widgets;
+        for (item, fill, stroke) in [
+            (
+                &mut widgets.inactive,
+                Color32::from_rgb(53, 53, 47),
+                DIVIDER,
+            ),
+            (&mut widgets.hovered, HOVER, ACCENT),
+            (&mut widgets.active, HOVER, ACCENT),
+            (&mut widgets.open, HOVER, ACCENT),
+        ] {
+            item.weak_bg_fill = fill;
+            item.bg_fill = fill;
+            item.fg_stroke.color = INK;
+            item.bg_stroke = Stroke::new(1_f32, stroke);
+        }
+        visuals.window_corner_radius = CornerRadius::same(5);
+        visuals.menu_corner_radius = CornerRadius::same(5);
+        ctx.set_visuals(visuals);
+        ctx.style_mut(|style| {
+            style.text_styles.insert(TextStyle::Body, font(14.));
+            style.text_styles.insert(TextStyle::Button, font(14.));
+            style.text_styles.insert(TextStyle::Heading, font(20.));
+            style.spacing.interact_size.y = 25.;
+            style.spacing.button_padding = vec2(9., 4.);
+        });
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
-        let scene = horizon::draw();
-        let img = ColorImage::from_rgba_premultiplied(
-            [scene.width() as usize, scene.height() as usize],
-            scene.data(),
-        );
-        let wallpaper = ctx.load_texture("Horizon", img, TextureOptions::LINEAR);
+        Self::window(loader, url, scripts)
+    }
+    fn window(loader: Loader, url: Url, scripts: bool) -> Self {
+        let focus_bar = url.as_str() == HOME;
         Self {
             loader,
+            memory: Default::default(),
+            splits: vec![],
+            dragging: None,
+            spawn_window: None,
+            pane_focused: true,
+            extension_path: String::new(),
+            review: None,
+            extension_error: String::new(),
+            printing: None,
+            folder: dirs::home_dir().unwrap_or_default(),
             scripts,
             tabs: vec![Tab::new(url)],
             active: 0,
-            wallpaper,
             profile: Profile::private(),
             passwords: Default::default(),
             downloads: Default::default(),
@@ -163,11 +318,16 @@ impl Browser {
             library_filter: String::new(),
             closed: vec![],
             last_save: std::time::Instant::now(),
+            confirm_unload: None,
             confirm_quit: false,
             quitting: false,
+            landscape: Default::default(),
             inspect: false,
-            focus_bar: false,
+            console_view: false,
+            focus_bar,
+            suggestions: Default::default(),
             popup: None,
+            focus_menu: false,
             message: None,
         }
     }
@@ -184,19 +344,47 @@ impl Browser {
     fn open(&mut self, ctx: &Context, raw: &str) {
         match loader::address_using(raw, self.profile.state.provider) {
             Ok(url) => {
-                self.current().navigate(url);
+                if self.navigate(url) && compact_panel(ctx) && self.panel.is_some() {
+                    self.panel(None);
+                }
                 self.popup = None;
             }
+            Err(e) if e.is::<std::io::Error>() => self.notify(
+                ctx,
+                "Cannot open that path. Check the file name and permissions.",
+            ),
             Err(e) => self.notify(ctx, e.to_string()),
         }
     }
     fn create(&mut self, url: Url) {
+        if !self.permit(
+            if url.as_str() == HOME {
+                crate::memory::MIB
+            } else {
+                crate::memory::PAGE
+            },
+            "Opening a tab",
+        ) {
+            return;
+        }
         let mut tab = Tab::new(url);
         tab.zoom = self.profile.state.zoom;
         self.tabs.push(tab);
         self.active = self.tabs.len() - 1;
         self.focus_bar = self.tab().home();
+        if self.focus_bar && self.panel.is_some() {
+            self.panel(None);
+        }
         self.popup = None;
+    }
+    fn duplicate(&mut self, index: usize) {
+        if self.permit(crate::memory::PAGE, "Duplicating a tab") {
+            let mut duplicate = Tab::restore(&self.tabs[index].saved());
+            duplicate.pinned = false;
+            self.tabs.push(duplicate);
+            self.active = self.tabs.len() - 1;
+            self.popup = None;
+        }
     }
     fn close(&mut self, ctx: &Context, index: usize) {
         if self.tabs.len() == 1 {
@@ -210,6 +398,19 @@ impl Browser {
         self.closed.push(self.tabs[index].saved());
         if self.closed.len() > 32 {
             self.closed.remove(0);
+        }
+        let partner = self
+            .group(index)
+            .and_then(|g| self.splits[g].members().into_iter().find(|i| *i != index));
+        if self.active == index
+            && let Some(other) = partner
+        {
+            self.active = other;
+        }
+        self.detach(index);
+        self.dragging = None;
+        for tree in &mut self.splits {
+            tree.remap(&|i| if i > index { i - 1 } else { i });
         }
         self.tabs.remove(index);
         if self.active > index || self.active >= self.tabs.len() {
@@ -249,8 +450,12 @@ impl Browser {
     }
     fn toggle(&mut self, kind: PopupKind) {
         self.popup = (self.popup != Some(kind)).then_some(kind);
+        self.focus_menu = false;
     }
     fn toggle_reader(&mut self, ctx: &Context) {
+        if !self.permit(32 * crate::memory::MIB, "Changing reader view") {
+            return;
+        }
         let tab = self.current();
         tab.reader = !tab.reader;
         tab.focus = None;
@@ -269,10 +474,81 @@ impl Browser {
         let key = |modifier, k| ctx.input_mut(|i| i.consume_key(modifier, k));
         let cmd = Modifiers::COMMAND;
         let shift = cmd | Modifiers::SHIFT;
+        let split = cmd | Modifiers::ALT;
+        let [horizontal, vertical, grid, unsplit] = self
+            .profile
+            .state
+            .split_keys
+            .map(|c| Key::from_name(&c.to_string()).unwrap_or(Key::H));
+        for (k, how) in [
+            (horizontal, split::Arrangement::Horizontal),
+            (vertical, split::Arrangement::Vertical),
+            (grid, split::Arrangement::Grid),
+        ] {
+            if key(split, k) {
+                self.arrange(ctx, how);
+                return;
+            }
+        }
+        if key(split, unsplit) {
+            self.unsplit_all();
+            return;
+        }
+        if key(Modifiers::NONE, Key::F10) {
+            self.toggle(PopupKind::Menu);
+            self.focus_menu = self.popup.is_some();
+        }
+        if key(Modifiers::NONE, Key::F11) {
+            ctx.send_viewport_cmd(ViewportCommand::Fullscreen(
+                !ctx.input(|i| i.viewport().fullscreen.unwrap_or(false)),
+            ));
+        }
+        if key(shift, Key::A) {
+            self.toggle(PopupKind::Tabs);
+        }
+        if key(shift, Key::D) {
+            self.duplicate(self.active);
+        }
+        if key(cmd, Key::O) {
+            self.toggle_panel(Panel::Files);
+        }
+        for (index, k) in [
+            Key::Num1,
+            Key::Num2,
+            Key::Num3,
+            Key::Num4,
+            Key::Num5,
+            Key::Num6,
+            Key::Num7,
+            Key::Num8,
+            Key::Num9,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if key(cmd, k) && (index == 8 || index < self.tabs.len()) {
+                self.active = if index == 8 {
+                    self.tabs.len() - 1
+                } else {
+                    index
+                };
+            }
+        }
         if key(shift, Key::T) {
-            if let Some(tab) = self.closed.pop() {
-                self.tabs.push(Tab::restore(&tab));
-                self.active = self.tabs.len() - 1;
+            if !self.closed.is_empty()
+                && self.permit(crate::memory::PAGE, "Restoring a tab")
+                && let Some(tab) = self.closed.pop()
+            {
+                let index = if tab.pinned {
+                    self.tabs.iter().take_while(|t| t.pinned).count()
+                } else {
+                    self.tabs.len()
+                };
+                self.tabs.insert(index, Tab::restore(&tab));
+                for group in &mut self.splits {
+                    group.remap(&|i| if i >= index { i + 1 } else { i });
+                }
+                self.active = index;
             }
         } else if key(cmd, Key::T) {
             self.create(Url::parse(HOME).unwrap());
@@ -280,7 +556,12 @@ impl Browser {
         if key(cmd, Key::W) {
             self.close(ctx, self.active);
         }
-        if self.tab().page.is_some() && self.popup.is_none() && !ctx.wants_keyboard_input() {
+        if self.tab().page.is_some()
+            && self.panel.is_none()
+            && !self.inspect
+            && self.popup.is_none()
+            && !ctx.wants_keyboard_input()
+        {
             if key(Modifiers::SHIFT, Key::Tab) {
                 self.current().cycle_focus(true);
             } else if key(Modifiers::NONE, Key::Tab) {
@@ -299,12 +580,16 @@ impl Browser {
         }
         if key(shift, Key::P) {
             self.toggle_panel(Panel::Passwords);
+        } else if key(cmd, Key::P) {
+            self.toggle_panel(Panel::Print);
         }
         if key(cmd, Key::Comma) {
             self.toggle_panel(Panel::Settings);
         }
         if key(shift, Key::N) {
             self.private_window(ctx);
+        } else if key(cmd, Key::N) {
+            self.new_window(Url::parse(HOME).unwrap());
         }
         if key(cmd, Key::S) {
             self.prepare_download(&self.tab().url().clone());
@@ -315,16 +600,24 @@ impl Browser {
             self.active = (self.active + 1) % self.tabs.len();
         }
         if key(cmd, Key::L) {
+            if compact_panel(ctx) && self.panel.is_some() {
+                self.panel(None);
+            }
             self.focus_bar = true;
         }
-        if key(cmd, Key::R) || key(Modifiers::NONE, Key::F5) {
-            self.current().reload();
+        if key(shift, Key::R) || key(cmd, Key::F5) {
+            if self.permit(crate::memory::PAGE, "Reloading without cache") {
+                self.loader.clear_cache();
+                self.current().reload();
+            }
+        } else if key(cmd, Key::R) || key(Modifiers::NONE, Key::F5) {
+            self.reload();
         }
         if key(Modifiers::ALT, Key::ArrowLeft) {
-            self.current().go(-1);
+            self.go(-1);
         }
         if key(Modifiers::ALT, Key::ArrowRight) {
-            self.current().go(1);
+            self.go(1);
         }
         if key(cmd, Key::D) {
             self.bookmark(ctx);
@@ -336,35 +629,44 @@ impl Browser {
             self.toggle_reader(ctx);
         }
         if key(Modifiers::NONE, Key::F12) {
-            let next = !self.inspect;
-            self.panel(None);
-            self.inspect = next;
+            self.toggle_inspector();
         }
         if key(cmd, Key::Plus) || key(cmd, Key::Equals) {
-            self.current().zoom = (self.tab().zoom + 0.1).min(2.5);
+            self.set_zoom(self.tab().zoom + 0.1);
         }
         if key(cmd, Key::Minus) {
-            self.current().zoom = (self.tab().zoom - 0.1).max(0.5);
+            self.set_zoom(self.tab().zoom - 0.1);
         }
         if key(cmd, Key::Num0) {
-            self.current().zoom = 1.;
+            self.set_zoom(1.);
         }
         if ctx.input(|i| i.key_pressed(Key::Escape)) {
-            self.popup = None;
-            self.current().reading.open = false;
-            self.current().form = None;
+            if self.suggestions.dismiss() {
+                ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+                ctx.memory_mut(|m| m.request_focus(Id::new("address")));
+                return;
+            }
+            if self.popup.take().is_some() {
+                return;
+            }
             if self.panel.is_some() {
                 self.panel(None);
+                return;
+            }
+            self.current().reading.open = false;
+            self.current().form = None;
+            if self.tab().loading() && !ctx.wants_keyboard_input() && self.panel.is_none() {
+                self.current().stop();
             }
             self.current().focus = None;
             self.current().reset_edit();
             ctx.memory_mut(|m| m.surrender_focus(Id::new("address")));
         }
         if ctx.input(|i| i.pointer.button_clicked(PointerButton::Extra1)) {
-            self.current().go(-1);
+            self.go(-1);
         }
         if ctx.input(|i| i.pointer.button_clicked(PointerButton::Extra2)) {
-            self.current().go(1);
+            self.go(1);
         }
     }
     fn strip(&mut self, ui: &mut Ui, r: Rect) {
@@ -372,52 +674,88 @@ impl Browser {
         p.rect_filled(r, 0, STRIP);
         let count = self.tabs.len();
         let reserved = if self.profile.persistent() {
-            60.
+            96.
         } else {
             let area = centered(pos2(r.right() - 48., r.center().y + 1.), 78., 24.);
-            p.rect_filled(area, 12, INK);
+            p.rect_filled(area, 4, INK);
             p.text(
                 area.center(),
                 Align2::CENTER_CENTER,
                 "Private",
                 font(13.),
-                WHITE,
+                BASE,
             );
-            152.
+            186.
         };
         let visible = (((r.width() - reserved) / 105.) as usize).max(1);
         let start = (self.active + 1).saturating_sub(visible);
         let width = ((r.width() - reserved) / count.min(visible) as f32).min(234.);
         let mut x = r.left() + 8.;
         let mut close = None;
+        let mut reorder = None;
         for i in start..count.min(start + visible) {
             let rect =
                 Rect::from_min_size(pos2(x, r.top() + 6.), vec2(width - 3., r.height() - 6.));
             let c = rect.center();
-            let hit = ui.interact(rect, Id::new(("tab", i)), Sense::click());
+            let hit = ui.interact(rect, Id::new(("tab", i)), Sense::click_and_drag());
+            if hit.drag_started() {
+                self.dragging = Some(i);
+            }
+            hit.context_menu(|ui| self.tab_menu(ui, i));
+            if let Some(from) = self.dragging
+                && from != i
+                && self.tabs[from].pinned == self.tabs[i].pinned
+                && ui.input(|input| {
+                    input
+                        .pointer
+                        .interact_pos()
+                        .is_some_and(|p| rect.contains(p))
+                })
+            {
+                p.line_segment(
+                    [rect.left_top(), rect.left_bottom()],
+                    Stroke::new(2_f32, ACCENT),
+                );
+                if ui.input(|input| input.pointer.any_released()) {
+                    reorder = Some((from, i));
+                }
+            }
             let selected = i == self.active;
             if selected || hit.hovered() {
                 p.rect_filled(
                     rect,
                     CornerRadius {
-                        nw: 10,
-                        ne: 10,
+                        nw: 5,
+                        ne: 5,
                         sw: 0,
                         se: 0,
                     },
-                    if selected {
-                        WHITE
-                    } else {
-                        Color32::from_white_alpha(105)
-                    },
+                    if selected { SURFACE } else { HOVER },
+                );
+            }
+            if self.group(i).is_some() {
+                p.line_segment(
+                    [
+                        rect.left_top() + vec2(7., 1.),
+                        rect.right_top() - vec2(7., -1.),
+                    ],
+                    Stroke::new(2_f32, ACCENT),
                 );
             }
             let tab = &self.tabs[i];
+            hit.widget_info(|| {
+                WidgetInfo::labeled(
+                    WidgetType::Button,
+                    true,
+                    format!("Select tab {}", tab.title()),
+                )
+            });
+            focus_ring(ui, &hit);
             let badge = pos2(x + 21., c.y);
             if tab.loading() {
                 ui.place(
                     centered(badge, 16., 16.),
-                    Spinner::new().size(14.).color(TEAL),
+                    Spinner::new().size(14.).color(ACCENT),
                 );
             } else {
                 icon(
@@ -446,6 +784,32 @@ impl Browser {
                 Id::new(("close", i)),
                 Sense::click(),
             );
+            cross.widget_info(|| {
+                WidgetInfo::labeled(
+                    WidgetType::Button,
+                    true,
+                    format!(
+                        "{} {}",
+                        if tab.pinned {
+                            "Pinned tab"
+                        } else {
+                            "Close tab"
+                        },
+                        tab.title()
+                    ),
+                )
+            });
+            focus_ring(ui, &cross);
+            if tab.pinned {
+                p.circle_filled(center, 3., ACCENT);
+                if hit.middle_clicked() {
+                    close = Some(i);
+                } else if hit.clicked() || cross.clicked() {
+                    self.active = i;
+                }
+                x += width;
+                continue;
+            }
             if cross.hovered() {
                 p.circle_filled(center, 10., HOVER);
             }
@@ -456,6 +820,10 @@ impl Browser {
                 self.active = i;
             }
             x += width;
+        }
+        if let Some((from, to)) = reorder {
+            self.move_tab(from, to);
+            self.dragging = None;
         }
         if let Some(i) = close {
             self.close(ui.ctx(), i);
@@ -469,7 +837,16 @@ impl Browser {
         ) {
             self.create(Url::parse(HOME).unwrap());
         }
-        let blank = Rect::from_min_max(pos2(x + 38., r.top()), r.right_bottom());
+        if button(
+            ui,
+            pos2(x + 51., r.center().y + 2.),
+            Icon::Tabs,
+            true,
+            "All tabs   Ctrl+Shift+A",
+        ) {
+            self.toggle(PopupKind::Tabs);
+        }
+        let blank = Rect::from_min_max(pos2(x + 70., r.top()), r.right_bottom());
         if ui
             .interact(blank, Id::new("drag-window"), Sense::drag())
             .drag_started()
@@ -477,12 +854,25 @@ impl Browser {
             ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
         }
     }
+    fn toggle_inspector(&mut self) {
+        let next = !self.inspect;
+        self.panel(None);
+        self.inspect = next;
+    }
+    fn toggle_theme(&mut self) {
+        use tarnish_engine::PageTheme;
+        self.set_theme(if self.profile.state.theme == PageTheme::Dark {
+            PageTheme::Light
+        } else {
+            PageTheme::Dark
+        });
+    }
     fn toolbar(&mut self, ui: &mut Ui, r: Rect) {
         let p = ui.painter().clone();
-        p.rect_filled(r, 0, WHITE);
+        p.rect_filled(r, 0, SURFACE);
         p.line_segment(
             [r.left_bottom(), r.right_bottom()],
-            Stroke::new(1_f32, STRIP),
+            Stroke::new(1_f32, DIVIDER),
         );
         let y = r.center().y;
         let at = |x| pos2(r.left() + x, y);
@@ -493,7 +883,7 @@ impl Browser {
             self.tab().can_go(-1),
             "Back   Alt+Left",
         ) {
-            self.current().go(-1);
+            self.go(-1);
         }
         if button(
             ui,
@@ -502,39 +892,32 @@ impl Browser {
             self.tab().can_go(1),
             "Forward   Alt+Right",
         ) {
-            self.current().go(1);
+            self.go(1);
         }
         if self.tab().loading() {
             if button(ui, at(94.), Icon::Close, true, "Stop loading") {
                 self.current().stop();
             }
         } else if button(ui, at(94.), Icon::Refresh, true, "Reload   Ctrl+R") {
-            self.current().reload();
+            self.reload();
         }
         if button(ui, at(129.), Icon::Home, true, "New tab page") {
             self.open(ui.ctx(), HOME);
+            self.focus_bar = self.tab().home();
         }
         let bar = Rect::from_min_max(
-            at(155.) - vec2(0., 18.),
+            at(149.) - vec2(0., 17.),
             pos2(
-                r.right() - if r.width() >= 765. { 228. } else { 83. },
-                y + 18.,
+                r.right() - if r.width() >= 705. { 190. } else { 118. },
+                y + 17.,
             ),
         );
         let id = Id::new("address");
         let focus = std::mem::take(&mut self.focus_bar);
         let active = focus || ui.memory(|m| m.has_focus(id));
-        p.rect_filled(
-            bar,
-            18,
-            if active {
-                WHITE
-            } else {
-                Color32::from_rgb(241, 244, 245)
-            },
-        );
+        p.rect_filled(bar, 5, BASE);
         if active {
-            p.rect_stroke(bar, 18, Stroke::new(1.7_f32, TEAL), StrokeKind::Inside);
+            p.rect_stroke(bar, 5, Stroke::new(1.7_f32, ACCENT), StrokeKind::Inside);
         }
         let site = match self.tab().url().scheme() {
             "https" if self.tab().page.is_some() => Icon::Lock,
@@ -566,7 +949,7 @@ impl Browser {
             self.bookmark(ui.ctx());
         }
         let mut field = bar.shrink2(vec2(40., 0.));
-        if (self.tab().zoom - 1.).abs() > 0.01 && !self.tab().home() {
+        if field.width() > 210. && (self.tab().zoom - 1.).abs() > 0.01 && !self.tab().home() {
             let badge = centered(pos2(field.right() - 21., y), 45., 22.);
             p.rect_filled(badge, 8, HOVER);
             p.text(
@@ -574,240 +957,74 @@ impl Browser {
                 Align2::CENTER_CENTER,
                 format!("{:.0}%", 100. * self.tab().zoom),
                 font(12.),
-                TEAL,
+                ACCENT,
             );
-            if ui
-                .interact(badge, Id::new("reset-zoom"), Sense::click())
-                .clicked()
-            {
-                self.current().zoom = 1.;
+            let reset = ui.interact(badge, Id::new("reset-zoom"), Sense::click());
+            reset.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Reset zoom"));
+            focus_ring(ui, &reset);
+            if reset.on_hover_text("Reset zoom").clicked() {
+                self.set_zoom(1.);
             }
             field.max.x -= 50.;
         }
-        if text_field(
-            ui,
-            field,
-            id,
-            &mut self.current().edit,
-            "Search or enter address",
-            focus,
-            14.5,
-        ) {
-            self.open(ui.ctx(), &self.tab().edit.clone());
-        }
+        let hint = match self.profile.state.provider {
+            crate::profile::Provider::Off => "Enter address".to_owned(),
+            _ if field.width() < 175. => "Search or URL".to_owned(),
+            _ if field.width() < 256. => "Search or enter address".to_owned(),
+            provider => format!("Search {} or enter address", provider.name()),
+        };
+        self.address(ui, bar, field, &hint, focus);
         let right = |d| pos2(r.right() - d, y);
-        if r.width() >= 765. {
-            if button(
-                ui,
-                right(205.),
-                Icon::Shield,
-                self.tab().url().scheme() != "file",
-                "Site protection",
-            ) {
-                self.toggle_panel(Panel::Protection);
-            }
-            if let Some(page) = &self.tab().page {
-                let count = page.network.blocked + page.info.hidden_by_filter;
-                if count > 0 {
-                    let c = right(205.) + vec2(9., -8.);
-                    p.circle_filled(c, 8., TEAL);
-                    p.text(
-                        c,
-                        Align2::CENTER_CENTER,
-                        count.min(99).to_string(),
-                        font(10.),
-                        WHITE,
-                    );
-                }
-                if !page.network.complete {
-                    p.rect_filled(
-                        Rect::from_min_size(
-                            r.left_bottom() - vec2(0., 2.),
-                            vec2(r.width() * 0.7, 2.),
-                        ),
-                        1,
-                        TEAL,
-                    );
-                }
-            }
+        if r.width() >= 705. {
+            let dark = self.profile.state.theme == tarnish_engine::PageTheme::Dark;
             if button(
                 ui,
                 right(169.),
+                Icon::Theme(dark),
+                true,
+                if dark {
+                    "Use light pages"
+                } else {
+                    "Use dark pages"
+                },
+            ) {
+                self.toggle_theme();
+            }
+            if button(
+                ui,
+                right(133.),
                 Icon::Bookmarks,
                 true,
                 "Bookmarks   Ctrl+Shift+B",
             ) {
                 self.toggle_panel(Panel::Bookmarks);
             }
-            if button(ui, right(133.), Icon::Key, true, "Passwords   Ctrl+Shift+P") {
-                self.toggle_panel(Panel::Passwords);
-            }
-            if button(ui, right(97.), Icon::Code, true, "Toggle inspector   F12") {
-                let next = !self.inspect;
-                self.panel(None);
-                self.inspect = next;
+        }
+        if button(ui, right(97.), Icon::Split, true, "Split view") {
+            self.toggle(PopupKind::Split);
+        }
+        if let Some(page) = &self.tab().page {
+            let count = page.network.blocked + page.info.hidden_by_filter;
+            if count > 0 {
+                let c = pos2(bar.left() + 29., y - 8.);
+                p.circle_filled(c, 8., ACCENT);
+                p.text(
+                    c,
+                    Align2::CENTER_CENTER,
+                    count.min(99).to_string(),
+                    font(10.),
+                    BASE,
+                );
             }
         }
         if button(ui, right(61.), Icon::Download, true, "Downloads   Ctrl+J") {
             self.toggle_panel(Panel::Downloads);
         }
         if self.downloads.active() {
-            p.circle_filled(right(61.) + vec2(9., -8.), 3.5, CORAL);
+            p.circle_filled(right(61.) + vec2(9., -8.), 3.5, ACCENT);
         }
-        if button(ui, right(24.), Icon::Menu, true, "Tarnish menu") {
+        if button(ui, right(24.), Icon::Menu, true, "Tarnished menu   F10") {
             self.toggle(PopupKind::Menu);
-        }
-    }
-    fn home(&mut self, ui: &mut Ui, r: Rect) {
-        let p = ui.painter().clone();
-        let w = r.width();
-        let h = r.height();
-        let x = r.center().x;
-        let y = r.top() + (h * 0.364).clamp(90., 490.);
-        horizon::paint(&p, r, self.wallpaper.id());
-        let compact = h < 515.;
-        let size = if compact { 54. } else { 82. };
-        let brand = pos2(x, y - if compact { 61. } else { 92. });
-        let parchment = Color32::from_rgb(239, 226, 201);
-        let word = p.layout_no_wrap(
-            "Tarnish".into(),
-            FontId::new(size, FontFamily::Name("Grenze".into())),
-            parchment,
-        );
-        let dx = (word.size().x + size * 0.98) / 2.;
-        icon(
-            &p,
-            brand + vec2(-dx + size * 0.41, 0.),
-            size * 0.86,
-            Icon::Logo,
-            TEAL,
-        );
-        p.galley(
-            brand + vec2(dx - word.size().x, -word.size().y * 0.56),
-            word,
-            parchment,
-        );
-        let bar = centered(
-            pos2(x, y),
-            (w - 64.).clamp(200., 606.),
-            if compact { 48. } else { 58. },
-        );
-        p.add(
-            epaint::Shadow {
-                offset: [0, 5],
-                blur: 22,
-                spread: 1,
-                color: Color32::from_black_alpha(35),
-            }
-            .as_shape(bar, 36),
-        );
-        p.rect_filled(bar, 36, WHITE);
-        let search_id = Id::new("home_search");
-        if ui.memory(|m| m.has_focus(search_id)) {
-            p.rect_stroke(bar, 36, Stroke::new(1.5_f32, TEAL), StrokeKind::Outside);
-        }
-        icon(&p, pos2(bar.left() + 30., y), 22., Icon::Search, MUTED);
-        let go = pos2(bar.right() - bar.height() / 2., y);
-        let action = ui
-            .interact(centered(go, 39., 39.), Id::new("search-go"), Sense::click())
-            .on_hover_cursor(CursorIcon::PointingHand);
-        p.circle_filled(
-            go,
-            bar.height() / 2. - 9.,
-            if action.hovered() {
-                INK
-            } else {
-                Color32::from_rgb(132, 62, 24)
-            },
-        );
-        icon(&p, go, 19., Icon::Go, WHITE);
-        let placeholder = if self.profile.state.provider == crate::profile::Provider::Off {
-            "Enter address".to_owned()
-        } else {
-            format!(
-                "Search {} or enter address",
-                self.profile.state.provider.name()
-            )
-        };
-        if text_field(
-            ui,
-            bar.shrink2(vec2(55., 0.)),
-            search_id,
-            &mut self.current().search,
-            &placeholder,
-            false,
-            16.5,
-        ) || action.clicked()
-        {
-            let raw = self.tab().search.clone();
-            if !raw.trim().is_empty() {
-                self.open(ui.ctx(), &raw);
-            }
-            return;
-        }
-        if !self.profile.state.show_shortcuts || w < 445. {
-            return;
-        }
-        let links = [
-            ("Inside Tarnish", TOUR, Icon::Logo),
-            ("Example", "https://example.com/", Icon::Globe),
-            ("Hacker News", "https://news.ycombinator.com/", Icon::Info),
-            (
-                "Wikipedia",
-                "https://en.wikipedia.org/wiki/Main_Page",
-                Icon::Info,
-            ),
-            ("Bookmarks", "", Icon::Bookmarks),
-        ];
-        let stride = ((w - 18.) / 5.).min(105.);
-        let row = y + if compact { 68. } else { 94. };
-        for (i, (title, url, icon_kind)) in links.into_iter().enumerate() {
-            let c = pos2(x + (i as f32 - 2.) * stride, row);
-            let response = ui
-                .interact(
-                    centered(c + vec2(0., 12.), stride - 3., 79.),
-                    Id::new(("site", i)),
-                    Sense::click(),
-                )
-                .on_hover_cursor(CursorIcon::PointingHand);
-            let d = if response.hovered() { 26. } else { 24. };
-            p.circle_filled(c + vec2(0., 2.), d + 1., Color32::from_black_alpha(9));
-            p.circle_filled(
-                c,
-                d,
-                Color32::from_white_alpha(if response.hovered() { 255 } else { 225 }),
-            );
-            match i {
-                2 => {
-                    p.rect_filled(centered(c, 24., 24.), 5, Color32::from_rgb(238, 98, 34));
-                    p.text(c, Align2::CENTER_CENTER, "Y", font(18.), WHITE);
-                }
-                3 => {
-                    p.text(c, Align2::CENTER_CENTER, "W", font(25.), INK);
-                }
-                _ => icon(&p, c, 24., icon_kind, if i == 1 { TEAL } else { INK }),
-            }
-            p.text(
-                c + vec2(0., 42.),
-                Align2::CENTER_CENTER,
-                title,
-                font(13.),
-                Color32::from_black_alpha(170),
-            );
-            p.text(
-                c + vec2(0., 41.),
-                Align2::CENTER_CENTER,
-                title,
-                font(13.),
-                WHITE,
-            );
-            if response.clicked() {
-                if url.is_empty() {
-                    self.toggle_panel(Panel::Bookmarks);
-                } else {
-                    self.open(ui.ctx(), url);
-                }
-            }
         }
     }
     fn submit_query(&mut self, ctx: &Context, index: usize, button: Option<usize>) {
@@ -822,8 +1039,9 @@ impl Browser {
             && url.origin() == tab.url().origin()
         {
             let query = tab.form.as_ref().and_then(crate::form::Search::typed_query);
-            tab.navigate(url);
-            tab.submitted_query = query;
+            if self.navigate(url) {
+                self.current().submitted_query = query;
+            }
             ctx.request_repaint();
         } else {
             self.notify(
@@ -832,9 +1050,77 @@ impl Browser {
             );
         }
     }
+    fn fallback_search(&mut self, ui: &mut Ui) {
+        let provider = self.profile.state.provider;
+        if provider == crate::profile::Provider::Off {
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            let name = format!("Search {}", provider.name());
+            let id = ui
+                .id()
+                .with(("fallback-search", self.active, self.tab().url().as_str()));
+            let field = ui.add(
+                TextEdit::singleline(&mut self.current().fallback_search)
+                    .id(id)
+                    .char_limit(1024)
+                    .hint_text("Start a new search")
+                    .desired_width(290.),
+            );
+            let submit = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            if (ui.button(name).clicked() || submit)
+                && !self.tab().fallback_search.trim().is_empty()
+                && let Ok(dest) = provider.search(self.tab().fallback_search.trim())
+                && loader::validate_web(&dest).is_ok()
+            {
+                self.navigate(dest);
+            }
+        });
+    }
     fn script_fallback(&mut self, ctx: &Context) {
         let tab = self.tab();
         if tab.fallback_dismissed {
+            return;
+        }
+        if let Some(page) = &tab.page
+            && page.network.complete
+            && page.info.noscript_redirect.is_none()
+            && page.info.has_scripts
+            && page.info.lines.is_empty()
+            && page.info.regions.is_empty()
+            && matches!(tab.url().scheme(), "https" | "http")
+        {
+            let opted_in = self
+                .loader
+                .script_origins
+                .contains(&tab.url().origin().ascii_serialization());
+            let message = if page.info.verification_form {
+                "This site sent a JavaScript verification check. Tarnished could not complete it."
+            } else if page.info.scripts_running {
+                "No readable content appeared. This app may need unsupported web features."
+            } else if opted_in {
+                "This page did not run scripts. Site policy or the document type may prevent execution."
+            } else {
+                "No readable content appeared. This page may need JavaScript, which is off."
+            };
+            TopBottomPanel::top("empty-script-page")
+                .frame(Frame::NONE.fill(STRIP).inner_margin(8))
+                .show(ctx, |ui| {
+                    ui.heading("The site returned no readable content");
+                    ui.label(message);
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("Reload").clicked() {
+                            self.reload();
+                        }
+                        if ui.button("Site protection").clicked() {
+                            self.panel(Some(Panel::Protection));
+                        }
+                        if ui.button("Dismiss").clicked() {
+                            self.current().fallback_dismissed = true;
+                        }
+                    });
+                    self.fallback_search(ui);
+                });
             return;
         }
         let Some(dest) = tab
@@ -851,10 +1137,12 @@ impl Browser {
             .as_deref()
             .and_then(|s| provider.search(s).ok())
             .filter(|url| url.origin() != tab.url().origin() && url.as_str().len() <= 8192);
+        let offer_search =
+            retry.is_none() && tab.page.as_ref().is_some_and(|p| p.info.lines.len() <= 3);
         TopBottomPanel::top("script-fallback")
             .frame(
                 Frame::NONE
-                    .fill(Color32::from_rgb(252, 243, 222))
+                    .fill(HOVER)
                     .inner_margin(Margin::symmetric(12, 8)),
             )
             .show(ctx, |ui| {
@@ -865,7 +1153,7 @@ impl Browser {
                         .on_hover_text(dest.as_str())
                         .clicked()
                     {
-                        self.current().navigate(dest);
+                        self.navigate(dest);
                     }
                     if let Some(url) = retry
                         && ui
@@ -873,12 +1161,15 @@ impl Browser {
                             .on_hover_text("Send only the terms you typed to this search provider.")
                             .clicked()
                     {
-                        self.current().navigate(url);
+                        self.navigate(url);
                     }
                     if ui.button("Dismiss").clicked() {
                         self.current().fallback_dismissed = true;
                     }
                 });
+                if offer_search {
+                    self.fallback_search(ui);
+                }
             });
     }
     fn content(&mut self, ui: &mut Ui, r: Rect) {
@@ -887,35 +1178,88 @@ impl Browser {
             self.home(ui, r);
             return;
         }
-        if let Some(error) = self.tab().error.clone() {
-            let card = centered(r.center(), (r.width() - 40.).clamp(200., 560.), 200.);
-            let mut child = ui.new_child(UiBuilder::new().max_rect(card));
-            child.heading("This page couldn’t open");
-            child.add_space(12.);
-            child.label(error);
-            child.add_space(12.);
-            if matches!(self.tab().url().scheme(), "http" | "https") {
-                if child.button("View site protection").clicked() {
-                    self.panel(Some(Panel::Protection));
+        if let Some(failure) = &self.tab().error {
+            let error = format!("{failure:#}");
+            let scheme = self.tab().url().scheme();
+            let file = scheme == "file";
+            let web = matches!(scheme, "http" | "https");
+            let (title, help) = page_error(scheme, failure, &error);
+            let width = (r.width() - 32.).clamp(48., 510.);
+            let origin = pos2(
+                r.center().x - width / 2.,
+                r.top() + ((r.height() - 240.) * 0.35).max(8.),
+            );
+            let mut child = ui.new_child(UiBuilder::new().max_rect(Rect::from_min_max(
+                origin,
+                pos2(origin.x + width, r.bottom()),
+            )));
+            ScrollArea::vertical().show(&mut child, |ui| {
+                ui.heading(title);
+                ui.add_space(8.);
+                ui.label(help);
+                ui.add_space(12.);
+                ui.horizontal_wrapped(|ui| {
+                    let retry = if error.starts_with("This tab was unloaded") {
+                        "Reload"
+                    } else {
+                        "Try again"
+                    };
+                    if ui.button(retry).clicked() {
+                        self.reload();
+                    }
+                    if file && ui.button("Open another file").clicked() {
+                        self.panel(Some(Panel::Files));
+                    }
+                    if web && ui.button("Site protection").clicked() {
+                        self.panel(Some(Panel::Protection));
+                    }
+                    if web && ui.button("Edit address").clicked() {
+                        self.focus_bar = true;
+                    }
+                    if web
+                        && (error.contains("offers a file"))
+                        && ui.button("Download file instead…").clicked()
+                    {
+                        self.prepare_download(&self.tab().url().clone());
+                    }
+                    if error.contains("RAM budget") && ui.button("Settings").clicked() {
+                        self.panel(Some(Panel::Settings));
+                    }
+                });
+                if !error.starts_with("This tab was unloaded") && error != "Loading stopped." {
+                    ui.add_space(8.);
+                    ui.collapsing("Technical details", |ui| {
+                        ui.label(&error);
+                    });
                 }
-                if child.button("Download file instead…").clicked() {
-                    self.prepare_download(&self.tab().url().clone());
-                }
-            }
-            if child.button("Try again").clicked() {
-                self.current().reload();
-            }
+            });
+            return;
+        }
+        if !self.tab().started() && !self.permit(crate::memory::PAGE, "Starting a renderer") {
+            self.current().error = Some(anyhow::anyhow!(
+                "Loading cancelled by the RAM budget. Change Settings or free memory and try again."
+            ));
             return;
         }
         if let Some(view) = self.document_ui(ui, r) {
+            let starting = !self.tab().started();
             self.tabs[self.active].request(&ctx, &self.loader, self.scripts, view);
+            if starting && self.tab().started() {
+                self.memory.reserved += crate::memory::PAGE;
+            }
         }
     }
     fn document_ui(&mut self, ui: &mut Ui, r: Rect) -> Option<View> {
         let ctx = ui.ctx().clone();
-        let response = ui.interact(r, Id::new("page"), Sense::click_and_drag());
+        let response = ui.interact(r, ui.id().with("page"), Sense::click_and_drag());
         if response.clicked() {
             self.current().focus = None;
+        }
+        if response.hovered() && ui.input(|i| i.modifiers.command) {
+            let delta = ui.input(|i| i.raw_scroll_delta.y);
+            if delta != 0. {
+                self.set_zoom(self.tab().zoom + delta.signum() * 0.1);
+            }
         }
         let zoom = self.tab().zoom;
         let width = (r.width() / zoom).round().max(1.) as u32;
@@ -923,14 +1267,15 @@ impl Browser {
         let mut scroll = self.tab().offset();
         let p = ui.painter().with_clip_rect(r);
         let popup_closed = self.popup.is_none();
+        let pane_focused = self.pane_focused && self.memory.warning.is_none();
         let tab = self.current();
         if let Some(page) = &tab.page {
             let total = page.info.content_height as f32;
             let max = (total - height as f32).max(0.);
-            if response.hovered() {
+            if response.hovered() && !ctx.input(|i| i.modifiers.command) {
                 scroll -= ctx.input(|i| i.smooth_scroll_delta.y) / zoom;
             }
-            if !ctx.wants_keyboard_input() {
+            if pane_focused && !ctx.wants_keyboard_input() {
                 ctx.input(|i| {
                     for (key, delta) in [
                         (Key::PageDown, 0.87 * height as f32),
@@ -960,14 +1305,14 @@ impl Browser {
             );
             p.image(page.texture.id(), displayed, uv(), WHITE);
             tab.reading
-                .interact(&page.info, &response, &p, zoom, scroll);
+                .interact(&page.info, &response, &p, zoom, scroll, pane_focused);
             if max > 0. {
                 let track = Rect::from_min_max(r.right_top() - vec2(12., 0.), r.right_bottom());
                 let handle = (track.height() * (height as f32 / total))
                     .max(28.)
                     .min(track.height());
                 let range = (track.height() - handle).max(1.);
-                let bar = ui.interact(track, Id::new("scrollbar"), Sense::click_and_drag());
+                let bar = ui.interact(track, ui.id().with("scrollbar"), Sense::click_and_drag());
                 if (bar.dragged() || bar.clicked())
                     && let Some(pos) = bar.interact_pointer_pos()
                 {
@@ -987,13 +1332,24 @@ impl Browser {
                         vec2(size, handle),
                     ),
                     6,
-                    Color32::from_black_alpha(90),
+                    if page.view.theme == tarnish_engine::PageTheme::Dark {
+                        Color32::from_white_alpha(125)
+                    } else {
+                        Color32::from_black_alpha(90)
+                    },
                 );
             }
             if let Some(query) = &mut tab.form {
                 if page.info.searches.get(query.index).is_none() {
                     tab.form = None;
-                } else if query.show(ui, &page.info, r, zoom, scroll) {
+                } else if query.show(
+                    ui,
+                    &page.info,
+                    r,
+                    zoom,
+                    scroll,
+                    page.view.theme == tarnish_engine::PageTheme::Dark,
+                ) {
                     let index = query.index;
                     self.submit_query(&ctx, index, None);
                     return None;
@@ -1009,11 +1365,12 @@ impl Browser {
                 p.rect_stroke(
                     bounds.expand(2.),
                     3,
-                    Stroke::new(2_f32, TEAL),
+                    Stroke::new(2_f32, ACCENT),
                     StrokeKind::Outside,
                 );
             }
-            let activate = focused.is_some()
+            let activate = pane_focused
+                && focused.is_some()
                 && popup_closed
                 && !ctx.wants_keyboard_input()
                 && ctx.input(|i| i.key_pressed(Key::Enter));
@@ -1053,7 +1410,11 @@ impl Browser {
                 }
                 if activate || response.clicked() || response.middle_clicked() {
                     match action {
-                        Action::Click(key) => self.current().click(key),
+                        Action::Click(key) => {
+                            if self.permit(16 * crate::memory::MIB, "Running a page action") {
+                                self.current().click(key);
+                            }
+                        }
                         Action::Download(url) => {
                             if url.origin() == self.tab().url().origin()
                                 && loader::validate_web(&url).is_ok()
@@ -1083,7 +1444,7 @@ impl Browser {
                             if response.middle_clicked() || ctx.input(|i| i.modifiers.command) {
                                 self.create(url);
                             } else {
-                                self.current().navigate(url);
+                                self.navigate(url);
                             }
                             ctx.request_repaint();
                             return None;
@@ -1094,6 +1455,7 @@ impl Browser {
             }
             let target = menu_target;
             let address = self.tab().url().clone();
+            let current_index = self.active;
             response.context_menu(|ui| {
                 if let Some(page) = &self.tab().page {
                     let selection = self.tab().reading.selected(&page.info);
@@ -1107,6 +1469,14 @@ impl Browser {
                 {
                     if ui.button("Open in new tab").clicked() {
                         self.create(url.clone());
+                        ui.close();
+                    }
+                    if ui.button("Open in new window").clicked() {
+                        self.new_window(url.clone());
+                        ui.close();
+                    }
+                    if ui.button("Split link in new tab").clicked() {
+                        self.split_link(&ctx, url.clone());
                         ui.close();
                     }
                     if ui.button("Copy link address").clicked() {
@@ -1126,7 +1496,7 @@ impl Browser {
                     ui.close();
                 }
                 if ui.button("Reload").clicked() {
-                    self.current().reload();
+                    self.reload();
                     ui.close();
                 }
                 if ui.button("Site protection").clicked() {
@@ -1134,6 +1504,9 @@ impl Browser {
                     ui.close();
                 }
             });
+            if self.active != current_index || self.tab().page.is_none() {
+                return None;
+            }
             self.current().scroll(if pending && desired > max {
                 desired
             } else {
@@ -1142,11 +1515,12 @@ impl Browser {
         } else {
             ui.place(
                 centered(r.center(), 32., 32.),
-                Spinner::new().color(TEAL).size(28.),
+                Spinner::new().color(ACCENT).size(28.),
             );
         }
         let view = View {
             reader: self.tab().reader,
+            theme: self.profile.state.theme,
             width,
             height,
             scroll: scroll.round() as u32,
@@ -1155,35 +1529,64 @@ impl Browser {
         Some(view)
     }
     fn inspector(&mut self, ctx: &Context) {
-        SidePanel::right("inspector")
-            .default_width(315.)
-            .width_range(220.0..=560.0)
-            .show(ctx, |ui| {
-                ui.add_space(6.);
-                ui.horizontal(|ui| {
+        let content = |ui: &mut Ui| {
+            let short = compact_panel(ctx) || ui.available_height() < 390.;
+            let latest = self.tab().page.as_ref().and_then(|page| {
+                (self.tab().url().as_str() == TOUR)
+                    .then(|| {
+                        page.info
+                            .elements
+                            .iter()
+                            .rposition(|el| el.id.starts_with("line-"))
+                    })
+                    .flatten()
+            });
+            let mut jump = false;
+            ui.horizontal_wrapped(|ui| {
+                if short {
+                    ui.selectable_value(&mut self.console_view, false, "Elements");
+                    ui.selectable_value(&mut self.console_view, true, "Console");
+                } else {
                     ui.heading("Inspector");
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button("Close").clicked() {
-                            self.inspect = false;
-                        }
-                    });
+                }
+                if latest.is_some()
+                    && ui
+                        .button("Latest")
+                        .on_hover_text("Show the last paragraph added")
+                        .clicked()
+                {
+                    self.console_view = false;
+                    jump = true;
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button("Close").clicked() {
+                        self.inspect = false;
+                    }
                 });
-                ui.separator();
-                let Some(page) = &self.tab().page else {
-                    ui.label("Open a document to inspect it.");
-                    if ui.button("Open Inside Tarnish").clicked() {
+            });
+            ui.separator();
+            let Some(page) = &self.tab().page else {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label("Open a page to inspect it.");
+                    if ui.button("Open sample page").clicked() {
                         self.open(ctx, TOUR);
                     }
-                    return;
-                };
-                ui.label(format!(
+                });
+                return;
+            };
+            if !short {
+                ui.weak(format!(
                     "{} × {} CSS pixels",
                     page.view.width, page.view.height
                 ));
+                ui.add_space(6.);
                 ui.label(RichText::new("Console").strong());
+            }
+            if !short || self.console_view {
                 ScrollArea::vertical()
-                    .id_salt("log")
-                    .max_height(126.)
+                    .id_salt(("log", self.active))
+                    .auto_shrink([false, !short])
+                    .max_height(if short { ui.available_height() } else { 126. })
                     .stick_to_bottom(true)
                     .show(ui, |ui| {
                         if page.info.console.is_empty() {
@@ -1193,9 +1596,22 @@ impl Browser {
                             ui.monospace(line);
                         }
                     });
+                if short {
+                    return;
+                }
                 ui.separator();
                 ui.label(RichText::new("Elements").strong());
-                ScrollArea::vertical().id_salt("tree").show(ui, |ui| {
+            }
+            let key = ui.id().with(("latest", self.active));
+            let changed = ui.data_mut(|data| {
+                let old = data.get_temp::<Option<usize>>(key);
+                data.insert_temp(key, latest);
+                old != Some(latest)
+            });
+            ScrollArea::vertical()
+                .id_salt(("elements", self.active))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
                     for (i, el) in page.info.elements.iter().enumerate() {
                         let id = if el.id.is_empty() {
                             String::new()
@@ -1209,18 +1625,41 @@ impl Browser {
                             id,
                             shortened(&el.text, 24)
                         );
-                        CollapsingHeader::new(RichText::new(title).monospace().color(TEAL))
-                            .id_salt(i)
-                            .show(ui, |ui| {
-                                ui.label(&el.style);
-                                ui.weak(format!("Role  {}", el.role));
-                                if !el.label.is_empty() {
-                                    ui.label(&el.label);
-                                }
-                            });
+                        let mut label = RichText::new(title).monospace().color(INK);
+                        if Some(i) == latest {
+                            label = label.background_color(HOVER).color(ACCENT).strong();
+                        }
+                        let row =
+                            CollapsingHeader::new(label)
+                                .id_salt((self.active, i))
+                                .show(ui, |ui| {
+                                    ui.label(&el.style);
+                                    ui.weak(format!("Role  {}", el.role));
+                                    if !el.label.is_empty() {
+                                        ui.label(&el.label);
+                                    }
+                                });
+                        if Some(i) == latest && (jump || changed) {
+                            row.header_response.scroll_to_me(Some(Align::Center));
+                        }
                     }
                 });
-            });
+        };
+        if compact_panel(ctx) {
+            let limit = (ctx.available_rect().height() * 0.55).max(100.);
+            TopBottomPanel::bottom("inspector-bottom")
+                .resizable(true)
+                .default_height(limit.min(230.))
+                .height_range(100.0..=limit)
+                .frame(panel_frame())
+                .show(ctx, content);
+        } else {
+            SidePanel::right("inspector")
+                .default_width(365.)
+                .width_range(270.0..=(ctx.content_rect().width() - 340.).min(600.))
+                .frame(panel_frame())
+                .show(ctx, content);
+        }
     }
     fn menu(&mut self, ctx: &Context) {
         let Some(kind) = self.popup else { return };
@@ -1228,117 +1667,173 @@ impl Browser {
         let x = if kind == PopupKind::Privacy {
             screen.left() + 145.
         } else {
-            screen.right() - 282.
+            screen.right() - 290.
         };
-        let region = Area::new(Id::new("menu"))
+        let region = Area::new(Id::new(("menu", kind as u8)))
+            .default_height(screen.height() - 100.)
             .order(Order::Foreground)
             .fixed_pos(pos2(x, 88.))
             .show(ctx, |ui| {
                 egui_frame(ui, |ui| {
-                    ui.set_width(246.);
+                    ui.set_width(254.);
+                    ui.set_max_height((screen.height() - 122.).max(80.));
+                    ui.spacing_mut().item_spacing.y = 2.;
                     ui.spacing_mut().button_padding = vec2(8., 7.);
-                    let item = |ui: &mut Ui, name: &str| {
-                        ui.add_sized([246., 31.], Button::new(name).frame(false))
-                            .clicked()
-                    };
-                    match kind {
-                        PopupKind::Menu => {
-                            if item(ui, "New tab     Ctrl+T") {
-                                self.create(Url::parse(HOME).unwrap());
-                            }
-                            if item(ui, "New private window     Ctrl+Shift+N") {
-                                self.private_window(ctx);
-                            }
-                            for (action, kind) in [
-                                ("History     Ctrl+H", Panel::History),
-                                ("Bookmarks     Ctrl+Shift+B", Panel::Bookmarks),
-                                ("Downloads     Ctrl+J", Panel::Downloads),
-                                ("Passwords     Ctrl+Shift+P", Panel::Passwords),
-                                ("Site protection", Panel::Protection),
-                                ("Settings     Ctrl+,", Panel::Settings),
-                            ] {
-                                if item(ui, action) {
-                                    self.panel(Some(kind));
+                    ui.spacing_mut().scroll.floating = false;
+                    let item = |ui: &mut Ui, name: &str, key: &str| command(ui, name, key, None);
+                    ScrollArea::vertical()
+                        .max_height((screen.height() - 120.).max(80.))
+                        .scroll_bar_visibility(scroll_area::ScrollBarVisibility::VisibleWhenNeeded)
+                        .show(ui, |ui| match kind {
+                            PopupKind::Split => self.split_menu(ui),
+                            PopupKind::Tabs => {
+                                ui.strong("All tabs");
+                                for i in 0..self.tabs.len() {
+                                    if ui
+                                        .selectable_label(
+                                            self.active == i,
+                                            format!(
+                                                "{}   {}",
+                                                i + 1,
+                                                shortened(self.tabs[i].title(), 28)
+                                            ),
+                                        )
+                                        .clicked()
+                                    {
+                                        self.active = i;
+                                        self.popup = None;
+                                    }
                                 }
                             }
-                            if self.tab().page.is_some() {
-                                if item(ui, "Find in page     Ctrl+F") {
+                            PopupKind::Menu => {
+                                if !ui.is_sizing_pass() && std::mem::take(&mut self.focus_menu) {
+                                    ui.memory_mut(|m| m.request_focus(ui.next_auto_id()));
+                                }
+                                if item(ui, "New tab", "Ctrl+T") {
+                                    self.create(Url::parse(HOME).unwrap());
+                                }
+                                if item(ui, "New window", "Ctrl+N") {
+                                    self.new_window(Url::parse(HOME).unwrap());
+                                }
+                                if item(ui, "New private window", "Ctrl+Shift+N") {
+                                    self.private_window(ctx);
+                                }
+                                ui.separator();
+                                if item(ui, "Open file", "Ctrl+O") {
+                                    self.panel(Some(Panel::Files));
+                                }
+                                if self.tab().page.is_some() {
+                                    if item(ui, "Print to PDF", "Ctrl+P") {
+                                        self.panel(Some(Panel::Print));
+                                    }
+                                    if item(ui, "Find in page", "Ctrl+F") {
+                                        self.popup = None;
+                                        self.current().reading.open = true;
+                                        self.current().reading.focus = true;
+                                    }
+                                    if item(
+                                        ui,
+                                        if self.tab().reader {
+                                            "Exit reader view"
+                                        } else {
+                                            "Reader view"
+                                        },
+                                        "F9",
+                                    ) {
+                                        self.toggle_reader(ctx);
+                                    }
+                                }
+                                ui.horizontal(|ui| {
+                                    ui.add_space(6.);
+                                    ui.label("Zoom");
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        if ui.button("+").clicked() {
+                                            self.set_zoom(self.tab().zoom + 0.1);
+                                        }
+                                        if ui
+                                            .button(format!("{:.0}%", self.tab().zoom * 100.))
+                                            .on_hover_text("Reset zoom")
+                                            .clicked()
+                                        {
+                                            self.set_zoom(1.);
+                                        }
+                                        if ui.button("−").clicked() {
+                                            self.set_zoom(self.tab().zoom - 0.1);
+                                        }
+                                    });
+                                });
+                                if screen.width() < 705.
+                                    && item(
+                                        ui,
+                                        if self.profile.state.theme
+                                            == tarnish_engine::PageTheme::Dark
+                                        {
+                                            "Use light pages"
+                                        } else {
+                                            "Use dark pages"
+                                        },
+                                        "",
+                                    )
+                                {
+                                    self.toggle_theme();
                                     self.popup = None;
-                                    self.current().reading.open = true;
-                                    self.current().reading.focus = true;
                                 }
-                                if item(
-                                    ui,
-                                    if self.tab().reader {
-                                        "Exit reader view     F9"
+                                ui.separator();
+                                for (label, shortcut, panel) in [
+                                    ("History", "Ctrl+H", Panel::History),
+                                    ("Bookmarks", "Ctrl+Shift+B", Panel::Bookmarks),
+                                    ("Downloads", "Ctrl+J", Panel::Downloads),
+                                    ("Passwords", "Ctrl+Shift+P", Panel::Passwords),
+                                    ("Site protection", "", Panel::Protection),
+                                    ("Extensions", "", Panel::Extensions),
+                                    ("Settings", "Ctrl+,", Panel::Settings),
+                                ] {
+                                    if panel == Panel::Protection {
+                                        ui.separator();
+                                    }
+                                    if item(ui, label, shortcut) {
+                                        self.panel(Some(panel));
+                                    }
+                                }
+                                ui.separator();
+                                if item(ui, "Inspector", "F12") {
+                                    self.toggle_inspector();
+                                }
+                            }
+                            PopupKind::Privacy => {
+                                ui.strong("Page information");
+                                ui.separator();
+                                ui.label(match self.tab().url().scheme() {
+                                    "https" if self.tab().page.is_some() => "Connected over HTTPS",
+                                    "https" => "HTTPS page unavailable",
+                                    "http" => "Unencrypted HTTP",
+                                    "file" => "Local file",
+                                    _ => "Built into Tarnished",
+                                });
+                                ui.label(
+                                    if self
+                                        .tab()
+                                        .page
+                                        .as_ref()
+                                        .is_some_and(|p| p.info.scripts_running)
+                                    {
+                                        "Limited JavaScript active"
                                     } else {
-                                        "Reader view     F9"
+                                        "Scripts inactive"
                                     },
-                                ) {
-                                    self.toggle_reader(ctx);
-                                }
-                            }
-                            if item(ui, "Inspector     F12") {
-                                let next = !self.inspect;
-                                self.panel(None);
-                                self.inspect = next;
-                                self.popup = None;
-                            }
-                            ui.separator();
-                            ui.horizontal(|ui| {
-                                ui.label("Zoom");
-                                if ui.button(" − ").clicked() {
-                                    self.current().zoom = (self.tab().zoom - 0.1).max(0.5);
-                                }
-                                if ui
-                                    .button(format!("{:.0}%", self.tab().zoom * 100.))
-                                    .clicked()
-                                {
-                                    self.current().zoom = 1.;
-                                }
-                                if ui.button(" + ").clicked() {
-                                    self.current().zoom = (self.tab().zoom + 0.1).min(2.5);
-                                }
-                            });
-                            ui.separator();
-                            if item(ui, "Inside Tarnish     ·     Engine preview") {
-                                self.open(ctx, TOUR);
-                            }
-                        }
-                        PopupKind::Privacy => {
-                            ui.strong("Page information");
-                            ui.separator();
-                            ui.label(match self.tab().url().scheme() {
-                                "https" if self.tab().page.is_some() => "Connected over HTTPS",
-                                "https" => "HTTPS page unavailable",
-                                "http" => "Unencrypted HTTP",
-                                "file" => "Local file",
-                                _ => "Built into Tarnish",
-                            });
-                            ui.label(
-                                if self
-                                    .tab()
-                                    .page
-                                    .as_ref()
-                                    .is_some_and(|p| p.info.scripts_running)
-                                {
-                                    "Limited JavaScript active"
+                                );
+                                ui.label(if self.loader.cookies {
+                                    "Session cookies enabled"
                                 } else {
-                                    "Scripts inactive"
-                                },
-                            );
-                            ui.label(if self.loader.cookies {
-                                "Session cookies enabled"
-                            } else {
-                                "Cookies disabled"
-                            });
-                            if ui.button("View protection and requests").clicked() {
-                                self.panel(Some(Panel::Protection));
+                                    "Cookies disabled"
+                                });
+                                if ui.button("View protection and requests").clicked() {
+                                    self.panel(Some(Panel::Protection));
+                                }
+                                ui.separator();
+                                ui.label("Experimental renderer. Only open trusted pages.");
                             }
-                            ui.separator();
-                            ui.label("Experimental renderer. Only open trusted pages.");
-                        }
-                    }
+                        });
                 })
             });
         if ctx.input(|i| {
@@ -1353,21 +1848,31 @@ impl Browser {
 }
 fn egui_frame(ui: &mut Ui, f: impl FnOnce(&mut Ui)) {
     Frame::popup(ui.style())
-        .fill(WHITE)
-        .corner_radius(10)
+        .fill(SURFACE)
+        .corner_radius(5)
         .inner_margin(12)
         .show(ui, f);
 }
-impl eframe::App for Browser {
-    fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+impl Browser {
+    fn draw(&mut self, ctx: &Context) {
         #[cfg(feature = "capture-ui")]
         if ctx.cumulative_pass_nr() == 0 && std::env::var("TARNISH_CAPTURE").is_ok() {
             self.panel(match std::env::var("TARNISH_PANEL").as_deref() {
                 Ok("downloads") => Some(Panel::Downloads),
                 Ok("protection") => Some(Panel::Protection),
                 Ok("settings") => Some(Panel::Settings),
+                Ok("extensions") => Some(Panel::Extensions),
                 _ => None,
             });
+        }
+        #[cfg(feature = "capture-ui")]
+        if ctx.cumulative_pass_nr() == 0
+            && !self.profile.persistent()
+            && std::env::var("TARNISH_CAPTURE").is_ok()
+            && std::env::var("TARNISH_PANEL").as_deref() == Ok("split")
+        {
+            self.profile.state.theme = tarnish_engine::PageTheme::Dark;
+            self.split_link(ctx, Url::parse(TOUR).unwrap());
         }
         self.tick(ctx);
         if ctx.input(|i| i.viewport().close_requested())
@@ -1377,8 +1882,13 @@ impl eframe::App for Browser {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.confirm_quit = true;
         }
-        if !self.confirm_quit {
+        if !self.confirm_quit && self.confirm_unload.is_none() && self.memory.warning.is_none() {
             self.shortcuts(ctx);
+            if let Some(path) =
+                ctx.input(|i| i.raw.dropped_files.first().and_then(|f| f.path.clone()))
+            {
+                self.open_file(&path, ctx);
+            }
         }
         TopBottomPanel::top("navigation")
             .exact_height(94.)
@@ -1398,19 +1908,48 @@ impl eframe::App for Browser {
             tab.scroll(scroll);
         }
         self.script_fallback(ctx);
+        let covered = self.panel.is_some() && compact_panel(ctx);
         self.library(ctx);
         if self.inspect {
             self.inspector(ctx);
         }
-        CentralPanel::default()
-            .frame(Frame::NONE.fill(WHITE))
-            .show(ctx, |ui| self.content(ui, ui.max_rect()));
+        if !covered {
+            CentralPanel::default()
+                .frame(Frame::NONE.fill(BASE))
+                .show(ctx, |ui| self.workspace(ui, ui.max_rect()));
+        }
         self.menu(ctx);
+        self.memory_popup(ctx);
+        if let Some(index) = self.confirm_unload {
+            let result = Modal::new(Id::new("unload-edits")).show(ctx, |ui| {
+                ui.set_width(340.);
+                ui.add_space(6.);
+                ui.heading("Discard edits and unload?");
+                ui.add_space(4.);
+                ui.label(format!(
+                    "Unloading “{}” will erase your unsaved changes. The tab will stay open.",
+                    shortened(self.tabs[index].title(), 50)
+                ));
+                ui.add_space(8.);
+                ui.horizontal(|ui| {
+                    if ui.button("Cancel").clicked() {
+                        self.confirm_unload = None;
+                    }
+                    if ui.button("Discard edits and unload").clicked() {
+                        self.tabs[index].unload();
+                        self.confirm_unload = None;
+                    }
+                });
+            });
+            if result.should_close() {
+                self.confirm_unload = None;
+            }
+        }
         if self.confirm_quit {
             let popup = Modal::new(Id::new("quit-active")).show(ctx, |ui| {
                 ui.set_max_width(360.);
                 ui.heading("Downloads are in progress");
-                ui.label("Closing Tarnish cancels unfinished transfers. Retries start over.");
+                ui.label("Closing Tarnished cancels unfinished transfers. Retries start over.");
                 ui.add_space(8.);
                 ui.horizontal(|ui| {
                     if ui.button("Keep downloading").clicked() {
@@ -1439,9 +1978,9 @@ impl eframe::App for Browser {
                     Frame::NONE
                         .fill(INK)
                         .inner_margin(12)
-                        .corner_radius(12)
+                        .corner_radius(4)
                         .show(ui, |ui| {
-                            ui.colored_label(WHITE, text);
+                            ui.colored_label(BASE, text);
                         });
                 });
         }
@@ -1465,13 +2004,16 @@ impl eframe::App for Browser {
                 )
                 .unwrap();
                 ctx.send_viewport_cmd(ViewportCommand::Close);
-            } else if !self.tab().loading() && ctx.cumulative_pass_nr() > 3 {
+            } else if !self.tabs.iter().any(|t| t.started() && t.loading())
+                && !self.tab().loading()
+                && ctx.cumulative_pass_nr() > 3
+            {
                 ctx.send_viewport_cmd(ViewportCommand::Screenshot(Default::default()));
             }
             ctx.request_repaint();
         }
         ctx.send_viewport_cmd(ViewportCommand::Title(format!(
-            "{} — Tarnish{}",
+            "{} — Tarnished{}",
             shortened(self.tab().title(), 80),
             if self.profile.persistent() {
                 ""
@@ -1532,6 +2074,44 @@ mod tests {
         }
     }
     #[test]
+    fn typing_replaces_a_previous_video_query_and_enter_navigates() {
+        let ctx = Context::default();
+        let origin = Url::parse("https://www.youtube.com/results?search_query=previous").unwrap();
+        let mut app = Browser::new(&ctx, Loader::new().unwrap(), origin.clone(), false);
+        let mut document =
+            tarnish_engine::Engine::parse(origin, "<ytd-app><div id=search-input></div></ytd-app>");
+        document.load(Default::default(), false);
+        let view = View::new(900, 606);
+        let info = document.layout(view);
+        let [x, y, w, h] = info
+            .regions
+            .iter()
+            .find(|r| r.action == Action::Search(0))
+            .unwrap()
+            .rect;
+        app.current().page = Some(crate::tab::Page {
+            view,
+            texture: ctx.load_texture(
+                "search",
+                ColorImage::filled([1, 1], WHITE),
+                TextureOptions::default(),
+            ),
+            info: std::sync::Arc::new(
+                serde_json::from_value(serde_json::to_value(info).unwrap()).unwrap(),
+            ),
+            network: Default::default(),
+        });
+        input(&ctx, &mut app, vec![]);
+        click(&ctx, &mut app, pos2(x + w / 2., 94. + y + h / 2.));
+        input(&ctx, &mut app, vec![]);
+        input(&ctx, &mut app, vec![Event::Text("new topic".into())]);
+        input(&ctx, &mut app, vec![key(Key::Enter, Modifiers::NONE)]);
+        assert_eq!(
+            app.tab().url().as_str(),
+            "https://www.youtube.com/results?search_query=new+topic"
+        );
+    }
+    #[test]
     fn typing_in_page_submits_default_or_clicked_button() {
         let ctx = Context::default();
         let origin = Url::parse("https://example.org/").unwrap();
@@ -1573,7 +2153,11 @@ mod tests {
             tab.zoom = 1.25;
             tab.page = Some(crate::tab::Page {
                 view,
-                texture: app.wallpaper.clone(),
+                texture: ctx.load_texture(
+                    "fixture",
+                    ColorImage::filled([1, 1], WHITE),
+                    TextureOptions::default(),
+                ),
                 info: info.clone(),
                 network: Default::default(),
             });
@@ -1582,7 +2166,12 @@ mod tests {
             click(&ctx, &mut app, position(Action::Search(0)));
             input(&ctx, &mut app, vec![]);
             assert!(app.tab().form.is_some());
+            assert!(!app.tab().has_edits());
             input(&ctx, &mut app, vec![Event::Text("a & b 123".into())]);
+            assert!(app.tab().has_edits());
+            app.request_unload(0);
+            assert_eq!(app.confirm_unload.take(), Some(0));
+            assert!(app.tab().page.is_some());
             if let Some(id) = button {
                 click(&ctx, &mut app, position(Action::Submit(0, id)));
             } else {
@@ -1597,6 +2186,82 @@ mod tests {
             app.current().reload();
             assert!(app.tab().submitted_query.is_none());
         }
+    }
+
+    #[test]
+    fn home_accepts_typing_and_unload_protects_drafts() {
+        let ctx = Context::default();
+        let mut app = Browser::new(
+            &ctx,
+            Loader::new().unwrap(),
+            Url::parse(HOME).unwrap(),
+            false,
+        );
+        input(&ctx, &mut app, vec![]);
+        input(&ctx, &mut app, vec![Event::Text(TOUR.into())]);
+        assert_eq!(app.tab().edit, TOUR);
+        input(&ctx, &mut app, vec![key(Key::Enter, Modifiers::NONE)]);
+        assert_eq!(app.tab().url().as_str(), TOUR);
+        app.current().edit = "draft".into();
+        app.request_unload(0);
+        assert_eq!(app.confirm_unload.take(), Some(0));
+        assert_eq!(app.tab().edit, "draft");
+        app.current().reset_edit();
+        app.request_unload(0);
+        assert!(app.confirm_unload.is_none());
+        assert!(
+            app.tab()
+                .error
+                .as_ref()
+                .unwrap()
+                .to_string()
+                .contains("unloaded")
+        );
+    }
+    #[test]
+    fn network_recovery_follows_the_cause_below_request_context() {
+        let failure = anyhow::Error::from(std::io::Error::from(std::io::ErrorKind::TimedOut))
+            .context("Request failed");
+        assert_eq!(
+            page_error("https", &failure, &format!("{failure:#}")).0,
+            "Connection timed out"
+        );
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+        drop(listener);
+        let failure = Loader::new().unwrap().open(url, false).err().unwrap();
+        assert_eq!(
+            page_error("http", &failure, &format!("{failure:#}")).0,
+            "Couldn’t connect to this site"
+        );
+    }
+
+    #[test]
+    fn local_results_preserve_typed_input_and_require_explicit_selection() {
+        let ctx = Context::default();
+        let mut app = Browser::new(
+            &ctx,
+            Loader::new().unwrap(),
+            Url::parse(HOME).unwrap(),
+            false,
+        );
+        let url = Url::parse("https://example.org/reader").unwrap();
+        app.profile
+            .state
+            .bookmarks
+            .push((url.clone(), "Book shelf".into()));
+        app.profile
+            .visit(Url::parse("https://example.net/book").unwrap(), "Private");
+        input(&ctx, &mut app, vec![]);
+        input(&ctx, &mut app, vec![Event::Text("book".into())]);
+        assert_eq!(app.suggestions.matches.len(), 1);
+        input(&ctx, &mut app, vec![key(Key::Escape, Modifiers::NONE)]);
+        assert!(app.suggestions.matches.is_empty());
+        assert_eq!(app.tab().edit, "book");
+        input(&ctx, &mut app, vec![Event::Text(" s".into())]);
+        input(&ctx, &mut app, vec![key(Key::ArrowDown, Modifiers::NONE)]);
+        input(&ctx, &mut app, vec![key(Key::Enter, Modifiers::NONE)]);
+        assert_eq!(app.tab().url(), &url);
     }
 
     #[test]
@@ -1624,7 +2289,91 @@ mod tests {
         click(&ctx, &mut app, pos2(24., 68.));
         assert!(app.tab().home());
         input(&ctx, &mut app, vec![]);
-        click(&ctx, &mut app, pos2(660., 409.));
+        click(&ctx, &mut app, pos2(240., 481.));
         assert!(app.panel == Some(Panel::Bookmarks));
+    }
+    #[test]
+    fn split_shortcuts_and_theme_button_use_real_input() {
+        let ctx = Context::default();
+        let mut app = Browser::new(
+            &ctx,
+            Loader::new().unwrap(),
+            Url::parse(HOME).unwrap(),
+            false,
+        );
+        input(&ctx, &mut app, vec![]);
+        input(&ctx, &mut app, vec![key(Key::T, Modifiers::COMMAND)]);
+        let split = Modifiers::COMMAND | Modifiers::ALT;
+        input(&ctx, &mut app, vec![key(Key::H, split)]);
+        assert_eq!(app.splits.len(), 1);
+        assert!(app.panel.is_none());
+        input(&ctx, &mut app, vec![key(Key::U, split)]);
+        assert!(app.splits.is_empty());
+        app.profile.state.split_keys[1] = 'B';
+        input(&ctx, &mut app, vec![key(Key::B, split)]);
+        assert!(matches!(
+            app.splits[0],
+            split::Tree::Pair { across: false, .. }
+        ));
+        click(&ctx, &mut app, pos2(731., 68.));
+        assert_eq!(app.profile.state.theme, tarnish_engine::PageTheme::Light);
+        input(&ctx, &mut app, vec![]);
+        click(&ctx, &mut app, pos2(731., 68.));
+        assert_eq!(app.profile.state.theme, tarnish_engine::PageTheme::Dark);
+        input(&ctx, &mut app, vec![key(Key::N, Modifiers::COMMAND)]);
+        assert_eq!(app.spawn_window.as_ref().unwrap().as_str(), HOME);
+    }
+    #[test]
+    fn drag_tab_into_page_resize_and_detach() {
+        let ctx = Context::default();
+        let mut app = Browser::new(
+            &ctx,
+            Loader::new().unwrap(),
+            Url::parse(HOME).unwrap(),
+            false,
+        );
+        app.create(Url::parse(HOME).unwrap());
+        let frame = |app: &mut Browser, pos: Pos2, pressed: Option<bool>| {
+            let mut events = vec![Event::PointerMoved(pos)];
+            if let Some(pressed) = pressed {
+                events.push(Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                });
+            }
+            let _ = ctx.run(
+                RawInput {
+                    events,
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900., 700.))),
+                    ..Default::default()
+                },
+                |ctx| app.draw(ctx),
+            );
+        };
+        let start = pos2(110., 25.);
+        let end = pos2(65., 365.);
+        frame(&mut app, start, None);
+        frame(&mut app, start, Some(true));
+        frame(&mut app, end, None);
+        frame(&mut app, end, Some(false));
+        assert_eq!(app.splits.len(), 1);
+        assert_eq!(app.splits[0].members(), [0, 1]);
+        let bar = pos2(450., 400.);
+        frame(&mut app, bar, None);
+        frame(&mut app, bar, Some(true));
+        frame(&mut app, pos2(360., 400.), None);
+        frame(&mut app, pos2(360., 400.), Some(false));
+        assert!(
+            matches!(app.splits[0],split::Tree::Pair{fraction,..} if (fraction-0.4).abs()<0.01)
+        );
+        let detach = pos2(885., 107.);
+        frame(&mut app, detach, None);
+        frame(&mut app, detach, Some(true));
+        frame(&mut app, detach, Some(false));
+        assert!(app.splits.is_empty());
+        assert_eq!(app.tabs.len(), 2);
+        assert_eq!(app.active, 1);
     }
 }

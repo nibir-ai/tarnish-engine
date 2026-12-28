@@ -29,9 +29,9 @@ fn main() -> anyhow::Result<()> {
     let desktop = format!(
         r#"[Desktop Entry]
 Type=Application
-Name=Tarnish
-GenericName=Experimental Web Browser
-Comment=Explore Tarnish’s independent Rust engine
+Name=Tarnished
+GenericName=Web Browser
+Comment=Browse the web and open local documents
 Exec="{exe}" %u
 Icon={}
 Terminal=false

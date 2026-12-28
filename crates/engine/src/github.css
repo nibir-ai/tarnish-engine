@@ -1,0 +1,7 @@
+react-partial[partial-name="marketing-header"], .sr-only, .show-on-focus,
+#repos-split-pane-content .react-directory-row-name-cell-small-screen { display:none!important }
+#repos-split-pane-content .react-directory-row {height:36px!important}
+#repos-split-pane-content .react-directory-row-name-cell-large-screen {display:table-cell!important}
+#repos-split-pane-content .react-directory-filename-column {display:flex;align-items:center;gap:8px}
+#repos-split-pane-content table {width:100%;table-layout:auto}
+#repos-split-pane-content .react-directory-row td {padding:6px 12px}

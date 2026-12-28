@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Document lifecycle</title>
+<style>
+body { font: 16px sans-serif; margin: 28px; }
+#app { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px }
+.card, .card:hover { background: #d4f6ee; padding: 16px }
+@media (width <= 500px) { #app { grid-template-columns: 1fr } }
+</style>
+<script>
+const trace = [document.readyState];
+const mark = step => trace.push(step);
+document.addEventListener("readystatechange", () => mark(document.readyState));
+document.addEventListener("DOMContentLoaded", () => mark("DOM"));
+window.addEventListener("load", () => {
+    mark("load");
+    const cancel = setTimeout(() => mark("cancelled"), 0);
+    clearTimeout(cancel);
+    setTimeout(() => requestAnimationFrame(() => {
+        const bar = document.createElement("button");
+        bar.id = "run";
+        bar.textContent = "Update";
+        bar.addEventListener("click", () => {
+            const item = document.querySelector(".card");
+            item.dataset.status = "edited";
+            item.classList.toggle("edited");
+            document.getElementById("result").textContent = trace.join(" / ") + " / " + item.dataset.status;
+        });
+        document.body.appendChild(bar);
+        document.getElementById("result").textContent = trace.join(" / ");
+        console.log(trace.join(" / "));
+    }), 5);
+});
+</script>
+<script type="module">
+const app = document.getElementById("app");
+for (const label of ["One", "Two", "Three", "Four"]) {
+    const card = document.createElement("article");
+    card.classList.add("card");
+    card.textContent = label;
+    app.append(card);
+}
+mark("module");
+Promise.resolve().then(() => mark("promise"));
+</script>
+</head>
+<body>
+<h1>Document lifecycle</h1>
+<main id="app"></main>
+<p id="result">Waiting for scripts</p>
+</body>
+</html>

@@ -32,12 +32,28 @@ fn bundled_tour_receives_two_clicks() {
     let [x, y, w, h] = hit.rect;
     let coords = format!("{},{}", x + 0.5 * w, y + 0.5 * h);
     let after = dump(&["about:tarnish", "--click", &coords, "--click", &coords]);
-    assert_eq!(after.console, ["Click event 1", "Click event 2"]);
     assert!(
         after
             .elements
             .iter()
-            .any(|e| e.id == "status" && e.text == "Clicks received: 2")
+            .any(|el| el.id == "line-2" && el.text.contains("Paragraph 2"))
+    );
+    let reset = page
+        .regions
+        .iter()
+        .find(|region| matches!(region.action, Action::Click(_)) && region.action != hit.action)
+        .unwrap();
+    let [x, y, w, h] = reset.rect;
+    let reset_at = format!("{},{}", x + w / 2., y + h / 2.);
+    let cleared = dump(&["about:tarnish", "--click", &coords, "--click", &reset_at]);
+    assert!(!cleared.elements.iter().any(|el| el.id.starts_with("line-")));
+    assert_eq!(cleared.console.last().unwrap(), "Document reset");
+    assert_eq!(after.console, ["Added p#line-1", "Added p#line-2"]);
+    assert!(
+        after
+            .elements
+            .iter()
+            .any(|e| e.id == "status" && e.text == "2 paragraphs added.")
     );
 }
 
@@ -214,4 +230,89 @@ fn late_css_imports_and_relative_backgrounds_are_brokered() {
     let image = image::open(root.join("out.png")).unwrap().into_rgba8();
     assert_eq!(image.get_pixel(12, 8).0, [0, 0, 255, 255]);
     assert_eq!(image.get_pixel(30, 40).0, [255; 4]);
+}
+
+#[test]
+fn unpacked_extension_css_reaches_the_renderer_without_enabling_javascript() {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}/", server.local_addr().unwrap());
+    let worker = thread::spawn(move || {
+        let (mut socket, _) = server.accept().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut buf = [0; 1024];
+        assert!(socket.read(&mut buf).unwrap() > 0);
+        write!(
+            socket,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<p>Sample</p>"
+        )
+        .unwrap();
+    });
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/extension");
+    let info = dump(&[&origin, "--extension", folder]);
+    worker.join().unwrap();
+    assert!(info.console.is_empty() && !info.scripts_running);
+    assert!(
+        info.elements
+            .iter()
+            .any(|e| e.tag == "p" && e.style.ends_with("#147668"))
+    );
+}
+
+#[test]
+fn print_multiple_pages_without_overwriting() {
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().join("long.html");
+    let output = dir.path().join("out.pdf");
+    std::fs::write(&input, "<div style='height:1350px'>Start</div>End").unwrap();
+    let print = || {
+        Command::new(TARNISH)
+            .arg(&input)
+            .arg("--pdf")
+            .arg(&output)
+            .output()
+            .unwrap()
+    };
+    let first = print();
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let bytes = std::fs::read(&output).unwrap();
+    assert!(bytes.starts_with(b"%PDF-"));
+    assert_eq!(
+        bytes
+            .windows(15)
+            .filter(|s| *s == b"/Subtype /Image")
+            .count(),
+        2
+    );
+    assert!(!print().status.success());
+    assert_eq!(std::fs::read(output).unwrap(), bytes);
+}
+
+#[test]
+fn scripted_startup_matches_the_chromium_lifecycle_fixture() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/lifecycle/index.html");
+    let sequence = "loading / interactive / module / promise / DOM / complete / load";
+    let page = dump(&[path, "--scripts"]);
+    assert_eq!(page.console, [sequence]);
+    let [x, y, w, h] = page
+        .regions
+        .iter()
+        .find(|r| matches!(r.action, Action::Click(_)))
+        .unwrap()
+        .rect;
+    let click = format!("{},{}", x + w / 2., y + h / 2.);
+    let updated = dump(&[path, "--scripts", "--click", &click]);
+    assert!(
+        updated
+            .elements
+            .iter()
+            .any(|e| e.id == "result" && e.text == format!("{sequence} / edited"))
+    );
+    let static_page = dump(&[path]);
+    assert!(!static_page.scripts_running && static_page.regions.is_empty());
 }

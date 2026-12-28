@@ -1,7 +1,7 @@
 use crate::{
     View,
     css::Color,
-    layout::{Content, Scene},
+    layout::{Clip, Content, Scene},
 };
 use cosmic_text::{FontSystem, SwashCache};
 use std::{collections::HashMap, io::Cursor};
@@ -75,14 +75,14 @@ fn paint([r, g, b, a]: Color) -> Paint<'static> {
     paint.set_color_rgba8(r, g, b, a);
     paint
 }
-fn fill(p: &mut Pixmap, rect: [f32; 4], color: Color, r: f32) {
+fn fill(p: &mut Pixmap, rect: [f32; 4], color: Color, r: f32, mask: Option<&tiny_skia::Mask>) {
     if color[3] == 0 {
         return;
     }
     let [x, y, w, h] = rect;
     if r <= 0. {
         if let Some(rect) = Rect::from_xywh(x, y, w, h) {
-            p.fill_rect(rect, &paint(color), Transform::identity(), None);
+            p.fill_rect(rect, &paint(color), Transform::identity(), mask);
         }
     } else {
         let mut shape = PathBuilder::new();
@@ -93,11 +93,47 @@ fn fill(p: &mut Pixmap, rect: [f32; 4], color: Color, r: f32) {
                 &paint(color),
                 FillRule::Winding,
                 Transform::identity(),
-                None,
+                mask,
             );
         }
     }
 }
+// Rounded paths, borders and scaled images must keep their original geometry.
+// Reuse one device-space mask per frame, updating just the covered pixels.
+struct ClipMask {
+    mask: tiny_skia::Mask,
+    previous: [usize; 4],
+}
+
+impl ClipMask {
+    fn new(width: u32, height: u32) -> Self {
+        Self {
+            mask: tiny_skia::Mask::new(width, height).unwrap(),
+            previous: [0; 4],
+        }
+    }
+    fn update(&mut self, [x, y, w, h]: [f32; 4]) -> &tiny_skia::Mask {
+        let width = self.mask.width() as usize;
+        let height = self.mask.height() as usize;
+        let next = [
+            x.floor() as usize,
+            y.floor() as usize,
+            ((x + w).ceil() as usize).min(width),
+            ((y + h).ceil() as usize).min(height),
+        ];
+        if self.previous != next {
+            for ([l, t, r, b], value) in [(self.previous, 0), (next, 255)] {
+                for row in t..b {
+                    let i = row * width;
+                    self.mask.data_mut()[i + l..i + r].fill(value);
+                }
+            }
+            self.previous = next;
+        }
+        &self.mask
+    }
+}
+
 pub fn raster(
     scene: &Scene,
     view: View,
@@ -109,13 +145,48 @@ pub fn raster(
     let scale = view.scale;
     let (width, height) = (p.width(), p.height());
     p.fill(tiny_skia::Color::WHITE);
-    fill(p, [0., 0., width as f32, height as f32], scene.canvas, 0.);
+    fill(
+        p,
+        [0., 0., width as f32, height as f32],
+        scene.canvas,
+        0.,
+        None,
+    );
+    let mut mask_cache = None;
     for item in &scene.list {
         let [l, t, cw, ch] = item.rect;
         let [x, y, w, h] = [l, t - view.scroll as f32, cw, ch].map(|a| a * scale);
         if y + h < 0. || y > height as f32 || x + w < 0. || x > width as f32 {
             continue;
         }
+        let clip = Clip {
+            left: (item.clip.left * scale).round().max(0.),
+            right: (item.clip.right * scale).round().min(width as f32),
+            top: ((item.clip.top - view.scroll as f32) * scale)
+                .round()
+                .max(0.),
+            bottom: ((item.clip.bottom - view.scroll as f32) * scale)
+                .round()
+                .min(height as f32),
+        };
+        if clip.left >= clip.right || clip.top >= clip.bottom {
+            continue;
+        }
+        let mask = if item.clip != Clip::UNBOUNDED
+            && matches!(item.content, Content::Box { .. } | Content::Image(_))
+            && (x < clip.left || y < clip.top || x + w > clip.right || y + h > clip.bottom)
+        {
+            let Some(rect) = clip.intersect([x, y, w, h]) else {
+                continue;
+            };
+            Some(
+                mask_cache
+                    .get_or_insert_with(|| ClipMask::new(width, height))
+                    .update(rect),
+            )
+        } else {
+            None
+        };
         match &item.content {
             Content::Box {
                 background,
@@ -124,7 +195,7 @@ pub fn raster(
                 radius,
             } => {
                 let r = radius * scale;
-                fill(p, [x, y, w, h], *background, r);
+                fill(p, [x, y, w, h], *background, r, mask);
                 let [a, b, c, d] =
                     [widths.left, widths.top, widths.right, widths.bottom].map(|v| v * scale);
                 if a + b + c + d > 0. {
@@ -141,13 +212,45 @@ pub fn raster(
                             &paint(*border),
                             FillRule::EvenOdd,
                             Transform::identity(),
-                            None,
+                            mask,
                         );
                     }
                 }
             }
             Content::Background(url, tile) => {
-                let Some(img) = images.get(url) else { continue };
+                let mut generated;
+                let img = if let Some(url) = url {
+                    let Some(img) = images.get(url) else { continue };
+                    img
+                } else {
+                    let Some((color, radius)) = tile.dot else {
+                        continue;
+                    };
+                    let [tw, th] = tile.size.map(|v| v.round() as u32);
+                    if !(1..=256).contains(&tw)
+                        || !(1..=256).contains(&th)
+                        || radius * 2. > tw.min(th) as f32
+                    {
+                        continue;
+                    }
+                    let Some(pattern) = Pixmap::new(tw, th) else {
+                        continue;
+                    };
+                    generated = pattern;
+                    fill(
+                        &mut generated,
+                        [
+                            tw as f32 / 2. - radius,
+                            th as f32 / 2. - radius,
+                            2. * radius,
+                            2. * radius,
+                        ],
+                        color,
+                        radius,
+                        None,
+                    );
+                    &generated
+                };
                 let mut start = [x, y];
                 let mut end = [x + w, y + h];
                 let mut origin = [0.; 2];
@@ -161,7 +264,12 @@ pub fn raster(
                         end[axis] = end[axis].min(origin[axis] + size);
                     }
                 }
-                let Some(clip) = Rect::from_ltrb(start[0], start[1], end[0], end[1]) else {
+                let Some(clip) = Rect::from_ltrb(
+                    start[0].max(clip.left),
+                    start[1].max(clip.top),
+                    end[0].min(clip.right),
+                    end[1].min(clip.bottom),
+                ) else {
                     continue;
                 };
                 let pattern = Paint {
@@ -190,43 +298,37 @@ pub fn raster(
                         quality: tiny_skia::FilterQuality::Bilinear,
                         ..Default::default()
                     };
-                    p.draw_pixmap(0, 0, img.as_ref(), &filter, transform, None);
+                    p.draw_pixmap(0, 0, img.as_ref(), &filter, transform, mask);
                 }
             }
             Content::Text(buf, spans) => {
                 for run in buf.layout_runs() {
                     let top = y + run.line_top * scale;
-                    if top > height as f32 {
+                    if top >= clip.bottom {
                         break;
                     }
-                    if top + run.line_height * scale < 0. {
+                    if top + run.line_height * scale <= clip.top {
                         continue;
                     }
                     for glyph in run.glyphs {
                         let span = &spans[glyph.metadata];
-                        fill(
-                            p,
-                            [
-                                x + glyph.x * scale,
-                                top,
-                                glyph.w * scale,
-                                run.line_height * scale,
-                            ],
-                            span.bg,
-                            0.,
-                        );
-                        if span.font.underline {
-                            fill(
-                                p,
-                                [
-                                    x + glyph.x * scale,
-                                    y + (run.line_y + 2.) * scale,
-                                    glyph.w * scale,
-                                    scale.max(1.),
-                                ],
-                                span.font.color,
-                                0.,
-                            );
+                        let left = x + glyph.x * scale;
+                        let width = glyph.w * scale;
+                        if span.bg[3] != 0
+                            && let Some(rect) =
+                                clip.intersect([left, top, width, run.line_height * scale])
+                        {
+                            fill(p, rect, span.bg, 0., None);
+                        }
+                        if span.font.underline
+                            && let Some(rect) = clip.intersect([
+                                left,
+                                y + (run.line_y + 2.) * scale,
+                                width,
+                                scale.max(1.),
+                            ])
+                        {
+                            fill(p, rect, span.font.color, 0., None);
                         }
                     }
                     let bytes = p.data_mut();
@@ -239,7 +341,11 @@ pub fn raster(
                             |dx, dy, c| {
                                 let (px, py) =
                                     (g.x.saturating_add(dx) as u32, g.y.saturating_add(dy) as u32);
-                                if px >= width || py >= height {
+                                if px < clip.left as u32
+                                    || px >= clip.right as u32
+                                    || py < clip.top as u32
+                                    || py >= clip.bottom as u32
+                                {
                                     return;
                                 }
                                 let i = ((py * width + px) * 4) as usize;

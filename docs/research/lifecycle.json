@@ -1,0 +1,49 @@
+{
+    "browser": {
+        "mode": "launch",
+        "executable_path": "/usr/bin/chromium",
+        "headless": true
+    },
+    "start_url": {
+        "url": "http://127.0.0.1:39173/"
+    },
+    "actions": [
+        {
+            "action": "wait_for",
+            "locator": {
+                "kind": "css",
+                "selector": "#run"
+            },
+            "state": "visible",
+            "timeout_ms": 4000,
+            "step_id": "ready"
+        },
+        {
+            "action": "click",
+            "locator": {
+                "kind": "css",
+                "selector": "#run"
+            },
+            "step_id": "update"
+        },
+        {
+            "action": "wait_for",
+            "locator": {
+                "kind": "css",
+                "selector": "article.edited"
+            },
+            "state": "visible",
+            "timeout_ms": 4000,
+            "step_id": "edited"
+        }
+    ],
+    "capture": {
+        "at_end": [
+            "dom"
+        ],
+        "events": [
+            "console",
+            "page-errors"
+        ]
+    }
+}

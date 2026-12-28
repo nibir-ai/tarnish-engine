@@ -92,6 +92,14 @@ fn local(url: &Url, max: usize) -> Result<Vec<u8>> {
     ensure!(path.is_file(), "Expected a regular file");
     read(File::open(path)?, max)
 }
+struct HttpBody {
+    url: Url,
+    bytes: Vec<u8>,
+    mime: String,
+    scripts: bool,
+    status: u16,
+}
+
 pub struct Source {
     pub url: Url,
     pub html: String,
@@ -265,6 +273,7 @@ fn cache_age(response: &Response) -> Option<u64> {
 
 #[derive(Clone)]
 pub struct Loader {
+    pub extensions: Arc<Vec<crate::extensions::Extension>>,
     client: Client,
     external: Client,
     pub blocker: Blocker,
@@ -284,7 +293,7 @@ impl Loader {
         let client = || {
             Client::builder()
                 .user_agent(concat!(
-                    "Mozilla/5.0 (compatible; Tarnish/",
+                    "Mozilla/5.0 (compatible; Tarnished/",
                     env!("CARGO_PKG_VERSION"),
                     ")"
                 ))
@@ -295,6 +304,7 @@ impl Loader {
                 .tcp_nodelay(true)
         };
         Ok(Self {
+            extensions: Default::default(),
             client: client().build()?,
             external: client()
                 .no_proxy()
@@ -321,6 +331,9 @@ impl Loader {
             cancelled: Default::default(),
             ..self.clone()
         }
+    }
+    pub fn clear_cache(&mut self) {
+        self.cache = Default::default();
     }
     pub fn clear_data(&mut self) {
         // New stores also isolate subsequent requests from in-flight writes.
@@ -351,20 +364,14 @@ impl Loader {
             ms: start.elapsed().as_millis() as u64,
         });
     }
-    fn http(
-        &self,
-        mut url: Url,
-        base: Option<&Url>,
-        kind: &str,
-        max: usize,
-    ) -> Result<(Url, Vec<u8>, String, bool)> {
+    fn http(&self, mut url: Url, base: Option<&Url>, kind: &str, max: usize) -> Result<HttpBody> {
         let start = Instant::now();
         for hop in 0..=6 {
             ensure!(!self.cancelled.load(Ordering::Relaxed), "Cancelled");
             validate_web(&url)?;
             if self.blocker.blocks(&url, base.unwrap_or(&url), kind) {
                 self.record(&url, kind, "blocked", 0, start);
-                bail!("Blocked by Tarnish’s content filters");
+                bail!("Blocked by Tarnished’s content filters");
             }
             if let Some(base) = base
                 && !allowed_asset(base, &url)
@@ -373,7 +380,7 @@ impl Loader {
                 bail!("Resource outside page permissions");
             }
             let cross = base.is_some_and(|site| site.origin() != url.origin());
-            if kind == "script"
+            if matches!(kind, "script" | "xmlhttprequest")
                 && (cross
                     || base.is_none()
                     || url.scheme() != "https"
@@ -382,11 +389,12 @@ impl Loader {
                         .contains(&url.origin().ascii_serialization()))
             {
                 self.record(&url, kind, "policy", 0, start);
-                bail!("Script origin is not allowed");
+                bail!("Script request origin is not allowed");
             }
-            let cookies = self.cookies && !cross && kind != "script";
+            let scripted = matches!(kind, "script" | "xmlhttprequest");
+            let cookies = self.cookies && !cross && !scripted;
             let can_cache = !cookies
-                && kind != "script"
+                && !scripted
                 && hop == 0
                 && (base.is_some()
                     || !self
@@ -402,7 +410,13 @@ impl Loader {
                 && entry.bytes.len() <= max
             {
                 self.record(&url, kind, "cached", entry.bytes.len(), start);
-                return Ok((url, entry.bytes, entry.mime, false));
+                return Ok(HttpBody {
+                    url,
+                    bytes: entry.bytes,
+                    mime: entry.mime,
+                    scripts: false,
+                    status: 200,
+                });
             }
             let origin = url.origin().ascii_serialization();
             let client = if cross { &self.external } else { &self.client };
@@ -413,6 +427,7 @@ impl Loader {
                     match kind {
                         "document" => "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5",
                         "script" => "text/javascript,application/javascript",
+                        "xmlhttprequest" => "*/*",
                         "stylesheet" => "text/css,*/*;q=0.1",
                         _ => "image/webp,image/svg+xml,image/*,*/*;q=0.1",
                     },
@@ -460,6 +475,7 @@ impl Loader {
                 .unwrap_or("")
                 .to_ascii_lowercase();
             if base.is_some()
+                && kind != "xmlhttprequest"
                 && (!status.is_success()
                     || (cross && kind == "stylesheet" && !mime.starts_with("text/css")))
             {
@@ -538,7 +554,13 @@ impl Loader {
                     .retain(|entry| entry.kind != "document" || entry.url != url);
             }
             self.record(&url, kind, &status.as_u16().to_string(), bytes.len(), start);
-            return Ok((url, bytes, mime, scripts_allowed));
+            return Ok(HttpBody {
+                url,
+                bytes,
+                mime,
+                scripts: scripts_allowed,
+                status: status.as_u16(),
+            });
         }
         bail!("Too many redirects")
     }
@@ -565,7 +587,15 @@ impl Loader {
                     let bytes = local(&url, MAX_BODY)?;
                     (url, bytes, String::new(), false)
                 }
-                "http" | "https" => self.http(url, None, "document", MAX_BODY)?,
+                "http" | "https" => {
+                    let response = self.http(url, None, "document", MAX_BODY)?;
+                    (
+                        response.url,
+                        response.bytes,
+                        response.mime,
+                        response.scripts,
+                    )
+                }
                 _ => bail!("Unsupported page address"),
             },
         };
@@ -617,6 +647,26 @@ impl Loader {
             url,
             html,
         })
+    }
+    // Re-check in the parent on every hop. No request headers, body,
+    // credentials, filesystem access or arbitrary method come from JS.
+    pub fn page_data(&self, base: &Url, url: Url) -> Result<(u16, Url, Vec<u8>)> {
+        ensure!(
+            base.scheme() == "https" && base.origin() == url.origin() && url.as_str().len() <= 8192,
+            "Data request outside document origin"
+        );
+        self.slots
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_sub(1))
+            .map_err(|_| anyhow::anyhow!("Request budget exhausted"))?;
+        let max = (1024 * 1024).min(self.remaining.load(Ordering::Relaxed));
+        ensure!(max > 0, "Resource budget exhausted");
+        let response = self.http(url, Some(base), "xmlhttprequest", max)?;
+        self.remaining
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
+                n.checked_sub(response.bytes.len())
+            })
+            .map_err(|_| anyhow::anyhow!("Resource budget exhausted"))?;
+        Ok((response.status, response.url, response.bytes))
     }
     pub fn resource_stream(
         &self,
@@ -684,7 +734,7 @@ impl Loader {
                     } else {
                         loader
                             .http(req.url.clone(), Some(&base), kind, max)
-                            .map(|(_, data, _, _)| data)
+                            .map(|response| response.bytes)
                     };
                     if let Ok(bytes) = result
                         && remaining
@@ -819,6 +869,25 @@ mod privacy_tests {
             "<script>console.log(1)</script>",
         );
         assert!(loader.open(url, false).is_err());
+    }
+    #[test]
+    fn page_data_requires_origin_permission_even_for_renderer_requests() {
+        let mut loader = Loader::new().unwrap();
+        let site = Url::parse("https://example.org/page").unwrap();
+        let data = site.join("/data").unwrap();
+        assert!(loader.page_data(&site, data).is_err());
+        loader
+            .script_origins
+            .insert(site.origin().ascii_serialization());
+        for raw in [
+            "file:///tmp/sample",
+            "http://example.org/data",
+            "https://other.test/data",
+            "https://example.org:444/data",
+            "https://user:pass@example.org/data",
+        ] {
+            assert!(loader.page_data(&site, Url::parse(raw).unwrap()).is_err());
+        }
     }
     #[test]
     fn script_policy_and_private_destinations() {

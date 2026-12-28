@@ -1,10 +1,12 @@
 mod blocker;
 mod downloads;
+mod extensions;
 mod form;
-mod horizon;
 mod icons;
 mod ipc;
 mod loader;
+mod memory;
+mod print;
 mod profile;
 mod reading;
 mod tab;
@@ -18,6 +20,7 @@ use tarnish_engine::View;
 fn main() -> Result<()> {
     let mut args = std::env::args().skip(1);
     let mut target = None;
+    let mut pdf = None;
     let mut capture = None;
     let mut dump = false;
     let mut network = false;
@@ -25,20 +28,34 @@ fn main() -> Result<()> {
     let mut scripts = false;
     let mut web_scripts = false;
     let mut clicks = Vec::new();
+    let mut folders = vec![];
     let mut view = View::new(1200, 820);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--version" | "-V" => {
-                println!("Tarnish {}", env!("CARGO_PKG_VERSION"));
+                println!("Tarnished {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
             }
             "--renderer" => return ipc::renderer(),
             "--scripts" => scripts = true,
             "--web-scripts" => web_scripts = true,
+            "--extension" => {
+                ensure!(
+                    folders.len() < extensions::MAX_EXTENSIONS,
+                    "Too many extension folders"
+                );
+                folders.push(
+                    args.next()
+                        .context("Expected an unpacked extension folder")?,
+                );
+            }
             "--private" => private = true,
             "--dump" => dump = true,
             "--reader" => view.reader = true,
+            "--dark" => view.theme = tarnish_engine::PageTheme::Dark,
+            "--light" => view.theme = tarnish_engine::PageTheme::Light,
             "--network" => network = true,
+            "--pdf" => pdf = Some(args.next().context("Expected a PDF output path")?),
             "--screenshot" => capture = Some(args.next().context("Expected a PNG output path")?),
             "--click" => {
                 let pos = args.next().context("Expected X,Y")?;
@@ -54,11 +71,11 @@ fn main() -> Result<()> {
             }
             "--help" | "-h" => {
                 println!(
-                    r#"Tarnish {} · experimental Rust browser
+                    r#"Tarnished {} · Desktop web browser
 
 tarnish [URL or path] [--scripts] [--private]
 tarnish [URL or path] [--dump] [--network] [--reader]
-        [--screenshot FILE.png] [--size WIDTHxHEIGHT] [--click X,Y]
+        [--extension FOLDER] [--dark | --light] [--pdf FILE.pdf] [--screenshot FILE.png] [--size WIDTHxHEIGHT] [--click X,Y]
 
 --scripts enables inline JavaScript for trusted local files.
 --web-scripts opts in the initial trusted HTTPS origin for this session on Linux.
@@ -74,14 +91,14 @@ The graphical browser starts at about:home. Headless output defaults to about:ta
             ),
         }
     }
-    let headless = dump || network || capture.is_some();
+    let headless = dump || network || capture.is_some() || pdf.is_some();
     ensure!(
         clicks.is_empty() || headless,
         "Use --click with --dump or --screenshot"
     );
     ensure!(
-        headless || !view.reader,
-        "Use F9 in a window or --reader with --dump or --screenshot"
+        headless || (!view.reader && view.theme == tarnish_engine::PageTheme::Original),
+        "Page display flags require --dump or --screenshot"
     );
     let url = address(
         target
@@ -89,6 +106,14 @@ The graphical browser starts at about:home. Headless output defaults to about:ta
             .unwrap_or(if headless { TOUR } else { HOME }),
     )?;
     let mut loader = Loader::new()?;
+    ensure!(
+        headless || folders.is_empty(),
+        "Use the Extensions panel in desktop windows"
+    );
+    for folder in folders {
+        std::sync::Arc::make_mut(&mut loader.extensions)
+            .push(extensions::Extension::load(std::path::Path::new(&folder))?);
+    }
     if web_scripts {
         ensure!(
             url.scheme() == "https",
@@ -106,11 +131,33 @@ The graphical browser starts at about:home. Headless output defaults to about:ta
     let mut session = Session::begin(loader.navigation(), url, scripts)?;
     session.pump(std::time::Duration::from_millis(38))?;
     let mut frame = session.draw(Draw { view, click: None })?;
-    while session.loading() {
-        if session.pump(std::time::Duration::from_millis(70))? {
-            frame = session.draw(Draw { view, click: None })?;
+    // Let the page settle after startup and each requested click. Await
+    // network responses even when a timer triggered the request.
+    let settle = |session: &mut Session, frame: &mut ipc::Frame| -> Result<()> {
+        use std::time::{Duration, Instant};
+        let mut budget = Duration::from_millis(300);
+        let mut ticks = 0;
+        loop {
+            if session.loading() {
+                if session.pump(Duration::from_millis(70))? {
+                    *frame = session.draw(Draw { view, click: None })?;
+                }
+            } else if let Some(delay) = session.next_wake()
+                && ticks < 12
+                && delay <= budget
+            {
+                let start = Instant::now();
+                std::thread::sleep(delay);
+                *frame = session.draw(Draw { view, click: None })?;
+                budget = budget.saturating_sub(start.elapsed());
+                ticks += 1;
+            } else {
+                break;
+            }
         }
-    }
+        Ok(())
+    };
+    settle(&mut session, &mut frame)?;
     for (x, y) in clicks {
         let Some(tarnish_engine::Action::Click(id)) = frame.info.hit(x, y) else {
             bail!("No scripted control at {x},{y}")
@@ -119,12 +166,16 @@ The graphical browser starts at about:home. Headless output defaults to about:ta
             view,
             click: Some(*id),
         })?;
+        settle(&mut session, &mut frame)?;
     }
     if network {
         eprintln!("{}", serde_json::to_string_pretty(&frame.network)?);
     }
     if dump {
         println!("{}", serde_json::to_string_pretty(frame.info.as_ref())?);
+    }
+    if let Some(path) = pdf {
+        print::save(&mut session, view, std::path::Path::new(&path))?;
     }
     if let Some(path) = capture {
         image::save_buffer_with_format(

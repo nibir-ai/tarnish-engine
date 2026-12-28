@@ -12,7 +12,7 @@ workspace = true
 [dependencies]
 regex = "1"
 tarnish-engine = { path = "../engine" }
-eframe = { version = "0.33", default-features = false, features = ["glow", "default_fonts", "wayland", "x11"] }
+eframe = { version = "0.33", default-features = false, features = ["glow", "default_fonts", "wayland", "x11", "accesskit"] }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "gzip", "brotli", "deflate", "http2", "cookies"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -30,7 +30,9 @@ getrandom = "0.4"
 sha2 = "0.11"
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 percent-encoding = "2"
-tiny-skia = "0.11"
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+pdf-writer = "0.14"
+flate2 = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", features = ["process"] }

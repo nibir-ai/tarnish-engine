@@ -1,12 +1,13 @@
 //! Build anonymous inline formatting contexts between block children. Taffy
 //! solves the box tree, calling back into our text and replaced-element sizing.
+mod table;
 use crate::{
     Action, Element, Engine, PageInfo, Region,
     css::{Color, Computed, Font, Variables},
 };
 use cosmic_text::{Attrs, Buffer, FontSystem, Metrics, Shaping};
 use scraper::ElementRef;
-use taffy::prelude::*;
+use taffy::{prelude::*, style::Overflow};
 use url::Url;
 
 pub struct Scene {
@@ -15,7 +16,31 @@ pub struct Scene {
     pub info: PageInfo,
     pub list: Vec<Item>,
 }
+/// Document-space padding edges accumulated through nested overflow boxes.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Clip {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+}
+impl Clip {
+    pub const UNBOUNDED: Self = Self {
+        left: f32::NEG_INFINITY,
+        top: f32::NEG_INFINITY,
+        right: f32::INFINITY,
+        bottom: f32::INFINITY,
+    };
+    pub fn intersect(self, [x, y, w, h]: [f32; 4]) -> Option<[f32; 4]> {
+        let left = self.left.max(x);
+        let top = self.top.max(y);
+        let width = self.right.min(x + w) - left;
+        let height = self.bottom.min(y + h) - top;
+        (width > 0. && height > 0.).then_some([left, top, width, height])
+    }
+}
 pub struct Item {
+    pub clip: Clip,
     pub rect: [f32; 4],
     pub content: Content,
 }
@@ -28,9 +53,10 @@ pub enum Content {
     },
     Text(Buffer, Vec<Span>),
     Image(Url),
-    Background(Url, crate::css::Background),
+    Background(Option<Url>, crate::css::Background),
 }
 pub struct Span {
+    anchors: Vec<String>,
     pub text: String,
     pub font: Font,
     pub action: Option<Action>,
@@ -113,11 +139,14 @@ struct Builder<'a> {
     disclosures: std::collections::HashSet<usize>,
     collapsed: std::collections::HashSet<String>,
     targets: std::collections::HashMap<usize, Action>,
+    absolute: Vec<NodeId>,
+    inline_rows: Vec<NodeId>,
     tree: TaffyTree<Leaf>,
     boxes: std::collections::HashMap<NodeId, BoxData>,
 }
 #[derive(Default)]
 struct Flow {
+    pending_anchors: Vec<String>,
     children: Vec<NodeId>,
     spans: Vec<Span>,
     line: Vec<NodeId>,
@@ -132,8 +161,15 @@ impl Flow {
             text.push_str(value);
         } else {
             for ch in value.chars() {
-                if matches!(ch, ' ' | '\t' | '\n' | '\r' | '\x0c') {
-                    self.space = !self.spans.is_empty() || !text.is_empty();
+                if style.font.pre_line && ch == '\n' {
+                    text.push(ch);
+                    self.space = false;
+                } else if matches!(ch, ' ' | '\t' | '\n' | '\r' | '\x0c') {
+                    self.space = text
+                        .chars()
+                        .next_back()
+                        .or_else(|| self.spans.last()?.text.chars().next_back())
+                        .is_some_and(|last| last != '\n');
                 } else {
                     if self.space {
                         text.push(' ');
@@ -145,6 +181,7 @@ impl Flow {
         }
         if !text.is_empty() {
             self.spans.push(Span {
+                anchors: std::mem::take(&mut self.pending_anchors),
                 text,
                 font: style.font,
                 action: action.clone(),
@@ -162,16 +199,19 @@ impl Flow {
         let style = Style {
             display: Display::Flex,
             flex_wrap: FlexWrap::Wrap,
-            align_items: Some(AlignItems::Center),
+            align_items: AlignItems::END,
             justify_content: match self.align {
-                Some(cosmic_text::Align::Center) => Some(JustifyContent::Center),
-                Some(cosmic_text::Align::Right) => Some(JustifyContent::End),
-                _ => None,
+                Some(cosmic_text::Align::Center) => JustifyContent::CENTER,
+                Some(cosmic_text::Align::Right) => JustifyContent::END,
+                _ => Default::default(),
             },
             ..Default::default()
         };
-        self.children
-            .push(b.tree.new_with_children(style, &self.line).unwrap());
+        let row = b.tree.new_with_children(style, &self.line).unwrap();
+        if self.line.len() > 1 {
+            b.inline_rows.push(row);
+        }
+        self.children.push(row);
         self.line.clear();
     }
     fn text_node(&mut self, b: &mut Builder, in_line: bool) {
@@ -185,6 +225,10 @@ impl Flow {
         let mut buffer = Buffer::new(fonts, metrics(f));
         buffer.set_wrap(if f.nowrap {
             cosmic_text::Wrap::None
+        } else if f.break_all {
+            cosmic_text::Wrap::Glyph
+        } else if f.break_word {
+            cosmic_text::Wrap::WordOrGlyph
         } else {
             cosmic_text::Wrap::Word
         });
@@ -193,8 +237,9 @@ impl Flow {
             .enumerate()
             .map(|(i, s)| (s.text.as_str(), attrs(s.font).metadata(i)));
         buffer.set_rich_text(runs, &attrs(f), Shaping::Advanced, f.align);
+        // Measure this paragraph in the space next to preceding floats.
         let style = Style {
-            display: Display::Block,
+            display: Display::FlowRoot,
             ..Default::default()
         };
         let nodes = if in_line {
@@ -208,6 +253,47 @@ impl Flow {
                 .unwrap(),
         );
     }
+}
+fn visible_line(
+    run: &cosmic_text::LayoutRun<'_>,
+    x: f32,
+    top: f32,
+    clip: Clip,
+    budget: usize,
+) -> Option<crate::TextLine> {
+    let visible = run
+        .glyphs
+        .iter()
+        .filter(|g| x + g.x < clip.right && x + g.x + g.w > clip.left);
+    let lo = visible.clone().map(|g| g.start).min()?;
+    let hi = visible.clone().map(|g| g.end).max()?;
+    let text = run.text.get(lo..hi)?;
+    if text.len() > budget {
+        return None;
+    }
+    let mut stops = Vec::with_capacity(run.glyphs.len() + 1);
+    let mut left = f32::MAX;
+    let mut right = f32::MIN;
+    for glyph in visible {
+        let start = (x + glyph.x).max(clip.left);
+        let end = (x + glyph.x + glyph.w).min(clip.right);
+        left = left.min(start);
+        right = right.max(end);
+        let (a, b) = if glyph.level.is_rtl() {
+            (end, start)
+        } else {
+            (start, end)
+        };
+        stops.push((glyph.start - lo, (a * 4.).round() as i32));
+        if glyph.end == hi {
+            stops.push((hi - lo, (b * 4.).round() as i32));
+        }
+    }
+    Some(crate::TextLine {
+        text: text.to_owned(),
+        rect: clip.intersect([left, top, right - left, run.line_height])?,
+        stops,
+    })
 }
 fn role(tag: &str) -> &str {
     match tag {
@@ -225,6 +311,10 @@ fn role(tag: &str) -> &str {
         "header" => "banner",
         "footer" => "contentinfo",
         "table" => "table",
+        "thead" | "tbody" | "tfoot" => "rowgroup",
+        "tr" => "row",
+        "td" => "cell",
+        "th" => "columnheader",
         _ => "generic",
     }
 }
@@ -259,6 +349,8 @@ impl Builder<'_> {
         if style.invisible || style.clipped || style.layout.display == Display::None {
             return;
         }
+        let inherited_font = style.font;
+        self.engine.theme.apply(&mut style);
         let tag = el.value().name();
         let doc = self.engine.doc.clone();
         let key = doc.id(el);
@@ -270,7 +362,7 @@ impl Builder<'_> {
         let action = match tag {
             _ if summary || self.disclosures.contains(&key) => Some(Action::Click(key)),
             "a" => doc
-                .url(el, "href")
+                .link(el)
                 .filter(|url| {
                     url.as_str().len() <= 8192
                         && url.username().is_empty()
@@ -287,26 +379,29 @@ impl Builder<'_> {
                     }
                 })
                 .or_else(|| inherited.clone()),
-            "input" | "button" if self.targets.contains_key(&key) => {
+            "input" | "textarea" | "button" if self.targets.contains_key(&key) => {
                 Some(self.targets[&key].clone())
             }
+            "button" if self.engine.carousel_target(el).is_some() => Some(Action::Click(key)),
             "button" if self.engine.realm.is_some() => Some(Action::Click(key)),
-            _ if self.engine.realm.as_mut().is_some_and(|r| r.bound(key))
-                && inherited.is_none() =>
+            _ if self.engine.realm.as_mut().is_some_and(|r| {
+                matches!(inherited, Some(Action::Click(_)))
+                    || (inherited.is_none()
+                        && (r.bound(key)
+                            || self.engine.worlds.iter_mut().any(|world| world.bound(key))))
+            }) =>
             {
                 Some(Action::Click(key))
             }
             _ => inherited.clone(),
         };
-        let replacement = doc.replacements.borrow().get(&key).cloned();
         if self.scene.info.elements.len() < 3000 {
-            let text = replacement.clone().unwrap_or_else(|| {
-                el.children()
-                    .filter_map(|n| n.value().as_text())
-                    .flat_map(|t| t.chars())
-                    .take(180)
-                    .collect()
-            });
+            let text: String = el
+                .children()
+                .filter_map(|n| n.value().as_text())
+                .flat_map(|t| t.chars())
+                .take(180)
+                .collect();
             let label = el
                 .attr("aria-label")
                 .or(el.attr("alt"))
@@ -326,6 +421,10 @@ impl Builder<'_> {
                     .unwrap_or_else(|| {
                         if matches!(action, Some(Action::Submit(..))) {
                             "button"
+                        } else if tag == "th"
+                            && matches!(el.attr("scope"), Some("row" | "rowgroup"))
+                        {
+                            "rowheader"
                         } else {
                             role(tag)
                         }
@@ -352,18 +451,20 @@ impl Builder<'_> {
                 ),
             });
         }
-        if tag == "br" && (!outer.line.is_empty() || !outer.spans.is_empty()) {
-            outer.flush(self);
-            return;
-        }
         if tag == "br" {
+            if outer.line.is_empty() && outer.spans.is_empty() {
+                let blank = Style {
+                    size: Size {
+                        width: auto(),
+                        height: length(style.font.size * style.font.leading),
+                    },
+                    ..Default::default()
+                };
+                outer.children.push(self.tree.new_leaf(blank).unwrap());
+            } else {
+                outer.flush(self);
+            }
             outer.space = false;
-            outer.spans.push(Span {
-                text: "\u{200b}".into(),
-                font: style.font,
-                action: None,
-                bg: [0; 4],
-            });
             return;
         }
         if matches!(tag, "html" | "body") && style.background[3] > 0 && self.scene.canvas[3] == 0 {
@@ -385,30 +486,60 @@ impl Builder<'_> {
             separate: matches!(style.layout.display, Display::Flex | Display::Grid),
             ..Default::default()
         };
+        let absolute = style.layout.position == Position::Absolute;
+        let positioned_start = self.absolute.len();
         if atomic {
+            style.layout.align_self = style.vertical_align;
             outer.text_node(self, true);
-        } else if block {
+        } else if block && !absolute {
             outer.flush(self);
         }
         let flow = if block { &mut local } else { &mut *outer };
+        // Inline elements share a paragraph. Carry nested anchor names to
+        // the first visible glyph instead of creating a new block.
+        if !block
+            && let Some(name) = el
+                .attr("id")
+                .or_else(|| el.attr("name").filter(|_| tag == "a"))
+            && !name.is_empty()
+            && name.len() <= 1024
+            && flow.pending_anchors.len() < 96
+        {
+            flow.pending_anchors.push(name.to_string());
+        }
         let bg = if block { [0; 4] } else { style.background };
+        if tag=="svg" && let Some(url)=doc.image_url(el) && let Some(source)=self.engine.inline_svg.get_mut(&url) {
+            source.rasterize(&style.font,url,&mut self.engine.images,&mut self.engine.remaining_pixels);
+        }
         let picture = if matches!(tag, "img" | "svg") {
-            doc.image_url(el).and_then(|url| {
-                let pix = self.engine.images.get(&url)?;
-                Some(Leaf::Picture(
-                    url,
-                    Size {
-                        width: pix.width() as f32,
-                        height: pix.height() as f32,
-                    },
-                ))
-            })
+            let preferred = doc.responsive_image(el, self.scene.size[0] as f32);
+            if let Some(url) = &preferred
+                && !self.engine.images.contains_key(url)
+                && self.scene.info.pending.len() < 64
+                && !self.scene.info.pending.iter().any(|r| &r.url == url)
+            {
+                self.scene.info.pending.push(crate::Request {
+                    url: url.clone(),
+                    kind: crate::ResourceKind::Image,
+                });
+            }
+            preferred
+                .filter(|u| self.engine.images.contains_key(u))
+                .or_else(|| doc.image_url(el))
+                .and_then(|url| {
+                    let pix = self.engine.images.get(&url)?;
+                    Some(Leaf::Picture(
+                        url,
+                        Size {
+                            width: pix.width() as f32,
+                            height: pix.height() as f32,
+                        },
+                    ))
+                })
         } else {
             None
         };
-        if let Some(value) = replacement {
-            flow.add(&value, &style, &action, bg);
-        } else if matches!(tag, "img" | "svg") && picture.is_none() {
+        if matches!(tag, "img" | "svg") && picture.is_none() {
             flow.add(el.attr("alt").unwrap_or_default(), &style, &action, bg);
         } else if tag == "svg" {
             // SVG contents are an isolated image, never additional HTML boxes.
@@ -420,6 +551,7 @@ impl Builder<'_> {
                 (!password)
                     .then(|| el.attr("value"))
                     .flatten()
+                    .filter(|value| !value.is_empty())
                     .or(el.attr("placeholder"))
                     .unwrap_or_default(),
                 &style,
@@ -480,7 +612,13 @@ impl Builder<'_> {
                 if let Some(text) = child.value().as_text() {
                     flow.add(text, &style, &action, bg);
                 } else if let Some(element) = ElementRef::wrap(child) {
-                    self.visit(element, (style.font, &style.vars), &action, flow, depth + 1);
+                    self.visit(
+                        element,
+                        (inherited_font, &style.vars),
+                        &action,
+                        flow,
+                        depth + 1,
+                    );
                 }
             }
         }
@@ -488,6 +626,16 @@ impl Builder<'_> {
             return;
         }
         local.flush(self);
+        if style.table == crate::css::TablePart::Table {
+            self.layout_table(&mut style.layout, &mut local.children);
+        }
+        // Static wrappers do not establish a containing block. Collect absolute
+        // descendants at the closest positioned box, or the viewport below.
+        if style.positioned {
+            local
+                .children
+                .extend(self.absolute.drain(positioned_start..));
+        }
         if style.shrink
             && !atomic
             && local.children.len() == 1
@@ -497,6 +645,22 @@ impl Builder<'_> {
             style.layout.max_size.width = percent(1.0_f32);
         }
         let id = if let Some(Leaf::Picture(url, size)) = picture {
+            // Apply simultaneous absolute maxima proportionally before
+            // independent box constraints can distort a replaced element.
+            let bounds = style.layout.max_size.map(Dimension::from);
+            let fixed = |d: Dimension| !d.is_auto() && !d.into_raw().uses_percentage();
+            if style.layout.size.width.is_auto()
+                && style.layout.size.height.is_auto()
+                && fixed(bounds.width)
+                && fixed(bounds.height)
+                && style.layout.box_sizing == BoxSizing::ContentBox
+            {
+                let scale = (bounds.width.value() / size.width)
+                    .min(bounds.height.value() / size.height)
+                    .clamp(0., 1.);
+                style.layout.size.width = length(size.width * scale);
+                style.layout.size.height = length(size.height * scale);
+            }
             style.layout.aspect_ratio = Some(size.width / size.height);
             style.layout.item_is_replaced = true;
             self.tree
@@ -515,31 +679,131 @@ impl Builder<'_> {
                 id: el.attr("id").map(str::to_owned),
             },
         );
-        if atomic {
+        if absolute {
+            self.absolute.push(id);
+        } else if atomic {
             outer.line.push(id);
         } else {
             outer.children.push(id);
         }
     }
-    fn emit(&mut self, node: NodeId, x: f32, y: f32) {
+    fn compute(&mut self, root: NodeId) {
+        let [width, height] = self.scene.size;
+        self.tree
+            .compute_layout_with_measure(
+                root,
+                Size {
+                    width: AvailableSpace::Definite(width as f32),
+                    height: AvailableSpace::Definite(height as f32),
+                },
+                |inputs, _, leaf, style| {
+                    taffy::compute_leaf_layout(
+                        inputs,
+                        style,
+                        |_, _| 0.,
+                        |known, avail| {
+                            leaf.map(|c| c.measure(&mut self.engine.fonts, known, avail))
+                                .unwrap_or(Size::ZERO)
+                        },
+                    )
+                },
+            )
+            .unwrap();
+    }
+
+    // Inline blocks use their last in-flow text baseline. A replaced element
+    // or a box without a visible line uses its bottom margin edge instead.
+    fn baseline(&mut self, node: NodeId) -> Option<f32> {
+        let width = self.tree.layout(node).unwrap().size.width;
+        if let Some(Leaf::Paragraph(buf, _)) = self.tree.get_node_context_mut(node) {
+            measure_text(buf, &mut self.engine.fonts, Some(width));
+            return buf.layout_runs().last().map(|r| r.line_y.round());
+        }
+        let style = self.tree.style(node).unwrap();
+        if style.overflow.y != Overflow::Visible {
+            return None;
+        }
+        for child in self.tree.children(node).unwrap().into_iter().rev() {
+            if self.tree.style(child).unwrap().position != Position::Absolute
+                && let Some(offset) = self.baseline(child)
+            {
+                return Some(self.tree.layout(child).unwrap().location.y + offset);
+            }
+        }
+        None
+    }
+
+    fn align_baselines(&mut self) -> bool {
+        // The first layout bottom-aligns each wrapped row. Reserve the largest
+        // descent on each row and let layout account for the extra line height.
+        let mut changes = Vec::new();
+        for row in std::mem::take(&mut self.inline_rows) {
+            let mut items = Vec::new();
+            for child in self.tree.children(row).unwrap() {
+                let style = self.tree.style(child).unwrap();
+                if style.align_self.is_some() || style.inset != auto() {
+                    continue;
+                }
+                let l = *self.tree.layout(child).unwrap();
+                let bottom = l.size.height + l.margin.bottom;
+                let descent = self.baseline(child).map_or(0., |offset| bottom - offset);
+                items.push((
+                    child,
+                    (l.location.y + bottom).round(),
+                    descent,
+                    l.margin.bottom,
+                ));
+            }
+            for line in items.chunk_by(|a, b| a.1 == b.1) {
+                let descent = line.iter().map(|item| item.2).fold(f32::MIN, f32::max);
+                for &(id, _, current, margin) in line {
+                    if descent > current {
+                        changes.push((id, margin + descent - current));
+                    }
+                }
+            }
+        }
+        for &(id, margin) in &changes {
+            let mut style = self.tree.style(id).unwrap().clone();
+            style.margin.bottom = length(margin);
+            self.tree.set_style(id, style).unwrap();
+        }
+        !changes.is_empty()
+    }
+    fn emit(&mut self, node: NodeId, x: f32, y: f32, mut clip: Clip) {
         let l = *self.tree.layout(node).unwrap();
-        let (x, y) = (x + l.location.x, y + l.location.y);
+        // Translation is applied to the border box after layout, including
+        // descendant clipping, anchors and pointer targets.
+        let [[dx, rx], [dy, ry]] = self
+            .boxes
+            .get(&node)
+            .map(|b| b.style.translate)
+            .unwrap_or_default();
+        let (x, y) = (
+            x + l.location.x + dx + rx * l.size.width,
+            y + l.location.y + dy + ry * l.size.height,
+        );
         let rect = [x, y, l.size.width, l.size.height];
         self.scene.info.content_height = self
             .scene
             .info
             .content_height
-            .max((y + l.size.height).ceil() as u32);
+            .max((y + l.size.height).min(clip.bottom).ceil() as u32);
+        let mut contain_image = false;
         if let Some(data) = self.boxes.remove(&node) {
             if let Some(id) = data.id {
                 self.scene.info.anchors.entry(id).or_insert(y as u32);
             }
-            if let Some(action) = data.action {
+            if let Some(action) = data.action
+                && let Some(rect) = clip.intersect(rect)
+            {
                 self.scene.info.regions.push(Region { rect, action });
             }
             let s = data.style;
+            contain_image = s.contain_image;
             if s.background[3] > 0 || l.border != Rect::ZERO {
                 self.scene.list.push(Item {
+                    clip,
                     rect,
                     content: Content::Box {
                         background: s.background,
@@ -547,6 +811,13 @@ impl Builder<'_> {
                         widths: l.border,
                         radius: s.radius,
                     },
+                });
+            }
+            if s.tile.dot.is_some() {
+                self.scene.list.push(Item {
+                    clip,
+                    rect,
+                    content: Content::Background(None, s.tile),
                 });
             }
             if let Some(path) = s.image
@@ -558,13 +829,14 @@ impl Builder<'_> {
             {
                 if self.engine.images.contains_key(&url) {
                     self.scene.list.push(Item {
+                        clip,
                         rect: [
                             x + l.border.left,
                             y + l.border.top,
                             l.size.width - l.border.left - l.border.right,
                             l.size.height - l.border.top - l.border.bottom,
                         ],
-                        content: Content::Background(url, s.tile),
+                        content: Content::Background(Some(url), s.tile),
                     });
                 } else if self.scene.info.pending.len() < 64
                     && !self.scene.info.pending.iter().any(|r| r.url == url)
@@ -575,6 +847,17 @@ impl Builder<'_> {
                     });
                 }
             }
+            if s.layout.overflow.x != Overflow::Visible {
+                clip.left = clip.left.max(x + l.border.left);
+                clip.right = clip.right.min(x + l.size.width - l.border.right);
+            }
+            if s.layout.overflow.y != Overflow::Visible {
+                clip.top = clip.top.max(y + l.border.top);
+                clip.bottom = clip.bottom.min(y + l.size.height - l.border.bottom);
+            }
+            if clip.left >= clip.right || clip.top >= clip.bottom {
+                return;
+            }
         }
         if let Some(leaf) = self.tree.get_node_context_mut(node) {
             let mut rect = rect;
@@ -582,39 +865,16 @@ impl Builder<'_> {
                 Leaf::Paragraph(buf, spans) => {
                     measure_text(buf, &mut self.engine.fonts, Some(l.size.width));
                     for run in buf.layout_runs() {
+                        let top = y + run.line_top;
+                        if top >= clip.bottom || top + run.line_height <= clip.top {
+                            continue;
+                        }
                         if self.scene.info.lines.len() < 6000
-                            && !run.glyphs.is_empty()
                             && run.glyphs.len() <= self.text_budget
+                            && let Some(line) = visible_line(&run, x, top, clip, self.text_budget)
                         {
-                            let lo = run.glyphs.iter().map(|g| g.start).min().unwrap();
-                            let hi = run.glyphs.iter().map(|g| g.end).max().unwrap();
-                            if let Some(text) = run.text.get(lo..hi)
-                                && text.len() <= self.text_budget
-                            {
-                                self.text_budget -= text.len().max(run.glyphs.len());
-                                let mut stops = Vec::with_capacity(run.glyphs.len() + 1);
-                                let mut left = f32::MAX;
-                                let mut right = f32::MIN;
-                                for glyph in run.glyphs {
-                                    let (start, end) = (x + glyph.x, x + glyph.x + glyph.w);
-                                    left = left.min(start);
-                                    right = right.max(end);
-                                    let (a, b) = if glyph.level.is_rtl() {
-                                        (end, start)
-                                    } else {
-                                        (start, end)
-                                    };
-                                    stops.push((glyph.start - lo, (a * 4.).round() as i32));
-                                    if glyph.end == hi {
-                                        stops.push((hi - lo, (b * 4.).round() as i32));
-                                    }
-                                }
-                                self.scene.info.lines.push(crate::TextLine {
-                                    text: text.to_owned(),
-                                    rect: [left, y + run.line_top, right - left, run.line_height],
-                                    stops,
-                                });
-                            }
+                            self.text_budget -= line.text.len().max(run.glyphs.len());
+                            self.scene.info.lines.push(line);
                         }
                         let mut start = 0;
                         while start < run.glyphs.len() {
@@ -625,24 +885,31 @@ impl Builder<'_> {
                             {
                                 end += 1;
                             }
-                            let last = &run.glyphs[end - 1];
+                            for name in spans[first.metadata].anchors.drain(..) {
+                                self.scene.info.anchors.entry(name).or_insert(top as u32);
+                            }
                             if let Some(action) = &spans[first.metadata].action {
-                                self.scene.info.regions.push(Region {
-                                    rect: [
-                                        x + first.x,
-                                        y + run.line_top,
-                                        last.x + last.w - first.x,
-                                        run.line_height,
-                                    ],
-                                    action: action.clone(),
-                                });
+                                let mut left = f32::MAX;
+                                let mut right = f32::MIN;
+                                for g in &run.glyphs[start..end] {
+                                    left = left.min(g.x);
+                                    right = right.max(g.x + g.w);
+                                }
+                                if let Some(rect) =
+                                    clip.intersect([x + left, top, right - left, run.line_height])
+                                {
+                                    self.scene.info.regions.push(Region {
+                                        rect,
+                                        action: action.clone(),
+                                    });
+                                }
                             }
                             start = end;
                         }
                     }
                     Content::Text(buf.clone(), std::mem::take(spans))
                 }
-                Leaf::Picture(url, _) => {
+                Leaf::Picture(url, intrinsic) => {
                     let left = l.padding.left + l.border.left;
                     let top = l.padding.top + l.border.top;
                     rect = [
@@ -654,13 +921,33 @@ impl Builder<'_> {
                     if rect[2] <= 0. || rect[3] <= 0. {
                         return;
                     }
+                    if contain_image && intrinsic.width > 0. && intrinsic.height > 0. {
+                        let scale = (rect[2] / intrinsic.width).min(rect[3] / intrinsic.height);
+                        let (w, h) = (intrinsic.width * scale, intrinsic.height * scale);
+                        rect = [
+                            rect[0] + (rect[2] - w) / 2.,
+                            rect[1] + (rect[3] - h) / 2.,
+                            w,
+                            h,
+                        ];
+                    }
                     Content::Image(url.clone())
                 }
             };
-            self.scene.list.push(Item { rect, content });
+            self.scene.list.push(Item {
+                clip,
+                rect,
+                content,
+            });
         }
-        for child in self.tree.children(node).unwrap() {
-            self.emit(child, x, y);
+        let mut children = self.tree.children(node).unwrap();
+        children.sort_by_key(|id| {
+            self.boxes.get(id).map_or((0, false), |data| {
+                (data.style.z_index, data.style.positioned)
+            })
+        });
+        for child in children {
+            self.emit(child, x, y, clip);
         }
     }
 }
@@ -673,6 +960,15 @@ pub fn build(engine: &mut Engine, size: [u32; 2]) -> Scene {
         pending: engine.imports.clone(),
         hidden_by_filter: engine.hidden.len(),
         scripts_running: engine.realm.is_some(),
+        has_scripts: doc
+            .html
+            .select(&scraper::Selector::parse("script").unwrap())
+            .any(|s| crate::script::script_type(s).is_some()),
+        verification_form: doc
+            .html
+            .select(&scraper::Selector::parse("form[hidden] input[name=js_challenge]").unwrap())
+            .next()
+            .is_some(),
         noscript_redirect: if engine.realm.is_none() {
             doc.noscript_redirect()
         } else {
@@ -696,7 +992,26 @@ pub fn build(engine: &mut Engine, size: [u32; 2]) -> Scene {
             "button[aria-expanded][aria-controls],[role=button][aria-expanded][aria-controls]",
         )
         .unwrap();
+        let mut hidden_switches = std::collections::HashMap::new();
         for button in doc.html.select(&selector).take(256) {
+            // A mobile-only drawer switch must not hide the desktop
+            // navigation at widths where that switch is absent.
+            if std::iter::once(button)
+                .chain(button.ancestors().filter_map(ElementRef::wrap))
+                .take(32)
+                .any(|el| {
+                    *hidden_switches.entry(el.id()).or_insert_with(|| {
+                        let style = engine.styles.compute(
+                            el,
+                            (Font::default(), &Variables::default()),
+                            size.map(|n| n as f32),
+                        );
+                        style.layout.display == Display::None || style.invisible
+                    })
+                })
+            {
+                continue;
+            }
             let key = doc.id(button);
             disclosures.insert(key);
             if (button.attr("aria-expanded") == Some("false")) ^ engine.toggled.contains(&key) {
@@ -715,6 +1030,8 @@ pub fn build(engine: &mut Engine, size: [u32; 2]) -> Scene {
         collapsed,
         disclosures,
         engine,
+        absolute: vec![],
+        inline_rows: vec![],
         tree: TaffyTree::new(),
         scene,
         text_budget: 120000,
@@ -743,6 +1060,7 @@ pub fn build(engine: &mut Engine, size: [u32; 2]) -> Scene {
         0,
     );
     flow.flush(&mut b);
+    flow.children.append(&mut b.absolute);
     let root = b
         .tree
         .new_with_children(
@@ -750,26 +1068,22 @@ pub fn build(engine: &mut Engine, size: [u32; 2]) -> Scene {
                 display: Display::Block,
                 size: Size {
                     width: length(size[0] as f32),
-                    height: auto(),
+                    height: length(size[1] as f32),
                 },
                 ..Default::default()
             },
             &flow.children,
         )
         .unwrap();
-    b.tree
-        .compute_layout_with_measure(
-            root,
-            Size {
-                width: AvailableSpace::Definite(size[0] as f32),
-                height: AvailableSpace::Definite(size[1] as f32),
-            },
-            |known, avail, _, leaf, _| {
-                leaf.map(|c| c.measure(&mut b.engine.fonts, known, avail))
-                    .unwrap_or(Size::ZERO)
-            },
-        )
-        .unwrap();
-    b.emit(root, 0., 0.);
+    b.compute(root);
+    if b.align_baselines() {
+        b.compute(root);
+    }
+    for child in b.tree.children(root).unwrap() {
+        b.emit(child, 0., 0., Clip::UNBOUNDED);
+    }
+    if b.scene.canvas[3] == 0 && b.engine.theme == crate::PageTheme::Dark {
+        b.scene.canvas = [24, 27, 31, 255];
+    }
     b.scene
 }

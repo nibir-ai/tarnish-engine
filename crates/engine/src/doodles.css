@@ -1,0 +1,40 @@
+/* With scripts off the server sends a hidden collage, an uninitialized
+   carousel and three overlapping animated tags. Keep the real anchors. */
+.hero-tag-carousel .glue-carousel__viewport,
+.hero-tag-carousel .hero-tag-carousel__list { height:100%!important }
+.hero-tag-carousel .hero-tag-carousel__collage:not(.active) { display:block!important;visibility:visible!important }
+.hero-tag-carousel .hero-tag-carousel__collage-card { aspect-ratio:5/2!important;height:auto!important }
+.hero-tag-carousel .hero-tag-carousel__collage-card-img {object-fit:contain!important;right:auto!important;bottom:auto!important}
+.hero-tag-carousel .hero-tag-carousel__main-cta {
+    display:flex!important; flex-direction:row; align-items:center; justify-content:center;
+    flex-wrap:wrap; width:54%!important; gap:8px; margin:12px auto!important; padding:4px!important
+}
+.hero-tag-carousel .hero-tag-carousel__main-cta-wrapper { display:block!important;transform:none!important }
+.hero-tag-carousel .hero-tag-carousel__main-cta-link {
+    display:block!important; font-size:20px!important; line-height:1.25!important;
+    padding:7px 14px!important; width:auto!important; white-space:nowrap!important
+}
+.tout-carousel .tout-carousel-img-wrapper { background:#fff; border:1px solid #111; border-radius:4px }
+.tout-carousel .tout-carousel-img-wrapper img { object-fit:contain!important;max-width:90%!important;max-height:90%!important }
+.tout-carousel .glue-carousel__button {
+    align-items:center!important;justify-content:center!important;top:50%!important;
+    transform:translateY(-50%)!important;z-index:3!important;min-width:48px!important;width:48px!important;
+    height:48px!important;border:1px solid #111!important
+}
+.tout-carousel .glue-carousel__button svg {width:24px!important;height:20px!important}
+.tout-carousel .glue-carousel__button--next {right:-24px!important;left:auto!important}
+.tout-carousel .glue-carousel__button--prev {left:-24px!important;right:auto!important}
+@media (max-width:1023px) {
+    .glue-header.glue-header--single {display:block!important;position:relative!important;height:auto!important;overflow:visible!important;z-index:100!important}
+    .glue-header .glue-header__bar--mobile {position:static!important;transform:none!important}
+    .glue-header .glue-header__drawer {display:block!important;width:100%!important;min-height:204px!important;background:white!important;transform:none!important;visibility:visible!important;max-width:100%!important;height:auto!important;position:static!important}
+    .glue-header .glue-header__drawer .glue-header__lock-up {display:none!important}
+}
+@media (max-width:760px) {
+    .hero-tag-carousel .hero-tag-carousel__main-cta {width:80%!important;gap:5px}
+    .hero-tag-carousel .hero-tag-carousel__main-cta-link {font-size:16px!important;padding:4px 8px!important}
+    .tout-carousel .tout-carousel-img-wrapper {aspect-ratio:5/3}
+}
+@media (min-width:1024px) {
+    .hero-tag-carousel .hero-tag-carousel__main-text {max-width:470px!important}
+}

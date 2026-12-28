@@ -19,10 +19,11 @@ resvg = { version = "0.51", default-features = false }
 selectors = "0.41"
 ego-tree = "0.11"
 boa_gc = "0.21"
-taffy = "0.9"
+taffy = "0.17"
 cosmic-text = "0.19"
 tiny-skia = "0.11"
 boa_engine = { version = "0.21", default-features = false }
 image.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 url.workspace = true

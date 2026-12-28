@@ -1,106 +1,65 @@
-<p align="center">
-  <a href="docs/artwork.md"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/art/vigil-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/art/vigil-light.svg">
-    <img src="docs/art/vigil-dark.svg" alt="Tarnish Engine — an independent browser and rendering engine written in Rust. An armored sentinel watches an eclipse above a ruined citadel." width="100%">
-  </picture></a>
-</p>
+# Tarnished
 
-<p align="center">
-  <a href="docs/guide.md"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/art/book-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/art/book-light.svg">
-    <img src="docs/art/book-dark.svg" alt="Browser guide" width="32%">
-  </picture></a>
-  <a href="docs/engine.md"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/art/orbit-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/art/orbit-light.svg">
-    <img src="docs/art/orbit-dark.svg" alt="Engine architecture" width="32%">
-  </picture></a>
-  <a href="SECURITY.md"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/art/key-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/art/key-light.svg">
-    <img src="docs/art/key-dark.svg" alt="Security and privacy" width="32%">
-  </picture></a>
-</p>
+Tarnished is a desktop web browser written in Rust. Keep a reference open beside your work in [split view](docs/split-view.png), switch to Reader View for long pages, and pick up where you left off from the new tab.
 
-**Tarnish** is a desktop browser with its own rendering engine. Open a document in the window or render it from the terminal. Both paths use the same parser, CSS cascade, layout tree, JavaScript bindings and rasterizer.
+[![Tarnished with a focused address bar, bookmarks and recent pages beneath a mountain landscape](docs/new-tab.png)](docs/new-tab.png)
 
-**Pre-alpha.** Start with static pages and local fixtures. Web scripts are off by default. JavaScript applications, sign-in flows and some search results still fail. Use test credentials only.
+## Install on Linux
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/art/forge-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/art/forge-light.svg">
-    <img src="docs/art/forge-dark.svg" alt="I. Build from source — a hammer strikes a blade on an anvil." width="100%">
-  </picture>
-</p>
-
-Use a current stable Rust toolchain. On Linux the desktop shell needs system fonts, OpenGL and a Wayland or X11 session.
+Build with stable Rust. You’ll need system fonts, OpenGL and a Wayland or X11 session.
 
 ```sh
 git clone https://github.com/nibir-ai/tarnish-engine.git
 cd tarnish-engine
 cargo build --release --locked
-./target/release/tarnish about:tarnish
+cargo run --locked --example install-local
 ```
 
-Press **F12** on the built-in page, then click **Run a click event**. The handler changes the document, the renderer computes a new layout and the inspector shows the event in the console.
+Open **Tarnished** from Applications. To run without installing, skip the last command and use `./target/release/tarnish`. The command and profile directory retain the original `tarnish` name.
 
-To install the executable and Linux desktop launcher for your user, run `cargo run --locked --example install-local`.
+**Pre-alpha.** Use trusted pages and test credentials only. Web scripts are off by default. Some search results, web apps and sign-in flows fail. Keep sensitive accounts in another browser. See [Security and privacy](SECURITY.md).
 
-<p align="center">
-  <a href="docs/engine.md#one-navigation"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/art/nave-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/art/nave-light.svg">
-    <img src="docs/art/nave-dark.svg" alt="II. Inside the engine — a vaulted gallery leads to a rotating rose window." width="100%">
-  </picture></a>
-</p>
+## Browse
 
-The browser owns the network connection. It checks each resource request and sends permitted bytes to the renderer over a pipe. The renderer returns pixels and a map of the elements you can interact with.
+| To | Use |
+| --- | --- |
+| Search or open an address | Ctrl+L, then type. Use the arrow keys to pick a local match. |
+| Open a new tab or restore a closed one | Ctrl+T or Ctrl+Shift+T |
+| Save a page or open bookmarks | Ctrl+D or Ctrl+Shift+B |
+| Put two tabs side by side | Ctrl+Alt+H |
+| Return to a single page | Ctrl+Alt+U |
+| Read without page styling | F9 |
+| Save a PDF | Ctrl+P |
 
-<p align="center">
-  <a href="crates/browser"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/art/browser-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/art/browser-light.svg">
-    <img src="docs/art/browser-dark.svg" alt="Browser source in crates/browser" width="49%">
-  </picture></a>
-  <a href="crates/engine"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/art/engine-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/art/engine-light.svg">
-    <img src="docs/art/engine-dark.svg" alt="Renderer source in crates/engine" width="49%">
-  </picture></a>
-</p>
+The [browser guide](docs/guide.md) covers downloads, page colors, memory limits, private windows and extensions. The name comes from the Tarnished in *Elden Ring*. See the [artwork notes](docs/artwork.md) for the original landscape and typeface.
 
-- [`tarnish`](crates/browser) runs the native shell, filters requests and manages profiles, downloads and the encrypted vault.
-- [`tarnish-engine`](crates/engine) parses HTML with html5ever, resolves styles, computes layout with Taffy, shapes text with cosmic-text and paints with tiny-skia. Boa runs a limited JavaScript and DOM environment.
+## Developer tools
 
-[Trace a navigation through the source](docs/engine.md#one-navigation) · [New tab](docs/new-tab.png) · [Download manager](docs/downloads.png)
+Press **F12** on any page to inspect its elements and console. For an offline example, press **F12** on a new tab, select **Open sample page**, then **Add paragraph**. **Latest** jumps to the new element.
 
-<p align="center">
-  <a href="docs/guide.md#headless-tools"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/art/raven-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/art/raven-light.svg">
-    <img src="docs/art/raven-dark.svg" alt="III. Render a page from the terminal — a raven on a branch." width="100%">
-  </picture></a>
-</p>
+[View the full-size inspector screenshot](docs/inspector.png)
+
+### Render from the terminal
 
 ```sh
 ./target/release/tarnish about:tarnish \
-  --size 1200x820 --screenshot tour.png --dump > page.json
+  --size 1200x820 --screenshot sample.png --dump > page.json
 
-./target/release/tarnish https://example.com/ --network --screenshot example.png
+./target/release/tarnish https://example.com/ \
+  --network --screenshot example.png
 ```
 
-The JSON dump includes text runs, hit regions, elements, supported forms and console output. Network timings go to stderr. The [browser guide](docs/guide.md) covers local scripts, private windows, keyboard navigation and the request log.
+The JSON dump includes text runs, hit regions, elements, supported forms and console output. Network timings go to stderr.
 
-<p align="center">
-  <a href="docs/verification.md"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/art/balance-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/art/balance-light.svg">
-    <img src="docs/art/balance-dark.svg" alt="IV. Run the tests — a suspended pair of brass scales." width="100%">
-  </picture></a>
-</p>
+### Architecture
+
+[Engine architecture](docs/engine.md) traces a [navigation](docs/engine.md#one-navigation) from the first request to the rendered document. See also the [Chromium loading comparison](docs/research/chromium-loading.md).
+
+The [browser](crates/browser) owns the network connection, checks each request and passes permitted bytes to the renderer over a pipe. It also manages profiles, downloads and the encrypted vault.
+
+The [renderer](crates/engine) parses HTML with html5ever, resolves styles, computes layout with Taffy, shapes text with cosmic-text and paints with tiny-skia. Boa runs a limited JavaScript and DOM environment. The renderer returns pixels and a map of interactive elements.
+
+## Tests
 
 ```sh
 cargo fmt --all -- --check
@@ -108,19 +67,8 @@ cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --locked --workspace
 ```
 
-For rendering changes, include a minimal HTML fixture and an assertion on geometry, pixels or interaction. Use a loopback server for network tests. The [verification notes](docs/verification.md) describe the pixel comparisons and controlled load test.
+For rendering changes, include a minimal HTML fixture and an assertion on geometry, pixels or interaction. Use a loopback server for network tests. See [verification notes](docs/verification.md) for pixel comparisons and the controlled load test.
 
-<p align="center">
-  <a href="crates/browser/examples/engrave"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/art/wyrms-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/art/wyrms-light.svg">
-    <img src="docs/art/wyrms-dark.svg" alt="Two horned dragons breathe sparks toward the Tarnish seal. Open the engraving source." width="100%">
-  </picture></a>
-</p>
+## License
 
-<p align="center">
-  <a href="LICENSE">MPL-2.0</a> &nbsp; · &nbsp;
-  <a href="assets/filters/README.md">Filter licenses</a> &nbsp; · &nbsp;
-  <a href="assets/type/OFL.txt">Typeface</a> &nbsp; · &nbsp;
-  <a href="docs/artwork.md">The engravings</a>
-</p>
+[MPL-2.0](LICENSE) · [Filter licenses](assets/filters/README.md) · [Typeface license](assets/type/OFL.txt)

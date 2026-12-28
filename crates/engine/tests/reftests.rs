@@ -68,3 +68,8 @@ fn specificity_and_box_sizing() {
 fn local_reftest() {
     compare(Path::new(&std::env::var_os("TARNISH_REFTEST").unwrap()));
 }
+
+#[test]
+fn absolute_inset_and_overflow() {
+    compare(Path::new("tests/ref/overflow.html"));
+}

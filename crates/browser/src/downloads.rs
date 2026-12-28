@@ -295,6 +295,7 @@ pub struct Downloads {
     pub items: Vec<Transfer>,
     pub url: String,
     pub checksum: String,
+    pub verify: bool,
     pub error: String,
 }
 impl Downloads {
@@ -309,7 +310,7 @@ impl Downloads {
         validate_web(&url)?;
         let expected = self.checksum.trim().to_owned();
         ensure!(
-            expected.is_empty()
+            (!self.verify && expected.is_empty())
                 || expected.len() == 64 && expected.bytes().all(|b| b.is_ascii_hexdigit()),
             "Expected 64 hexadecimal digits"
         );
@@ -423,6 +424,17 @@ mod tests {
             suggested(&item.url, Some("attachment; filename=../../bad.EXE")),
             "bad.EXE.download"
         );
+    }
+    #[test]
+    fn verification_requires_an_expected_digest() {
+        let mut d = Downloads::default();
+        d.url = "https://example.org/file".into();
+        d.verify = true;
+        assert!(d.enqueue().is_err());
+        assert!(d.items.is_empty());
+        d.verify = false;
+        d.enqueue().unwrap();
+        assert_eq!(d.items.len(), 1);
     }
     #[test]
     fn pause_and_cancel() {

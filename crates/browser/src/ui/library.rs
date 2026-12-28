@@ -13,6 +13,9 @@ pub(super) enum Panel {
     Passwords,
     Settings,
     Protection,
+    Extensions,
+    Files,
+    Print,
 }
 impl Panel {
     fn title(self) -> &'static str {
@@ -22,6 +25,9 @@ impl Panel {
             Self::Downloads => "Downloads",
             Self::Passwords => "Passwords",
             Self::Settings => "Settings",
+            Self::Extensions => "Extensions",
+            Self::Files => "Open file",
+            Self::Print => "Print to PDF",
             Self::Protection => "Site protection",
         }
     }
@@ -36,15 +42,15 @@ fn size(bytes: u64) -> String {
 }
 fn section(ui: &mut Ui, title: &str) {
     ui.add_space(8.);
-    ui.label(RichText::new(title).color(TEAL).strong().size(14.));
+    ui.label(RichText::new(title).color(ACCENT).strong().size(14.));
     ui.add_space(2.);
 }
 fn primary(ui: &mut Ui, label: &str) -> bool {
     ui.add_sized(
         [ui.available_width(), 34.],
-        Button::new(RichText::new(label).color(WHITE))
-            .corner_radius(8)
-            .fill(TEAL),
+        Button::new(RichText::new(label).color(BASE))
+            .corner_radius(4)
+            .fill(ACCENT),
     )
     .clicked()
 }
@@ -56,6 +62,14 @@ impl Browser {
             self.passwords.lock();
         }
         self.library_filter.clear();
+        if which == Some(Panel::Print)
+            && let Some(dir) = dirs::download_dir().or_else(dirs::home_dir)
+        {
+            self.library_filter = dir
+                .join(format!("Tarnished-{}.pdf", now()))
+                .display()
+                .to_string();
+        }
         self.panel = which;
     }
     pub(super) fn toggle_panel(&mut self, p: Panel) {
@@ -71,7 +85,17 @@ impl Browser {
             self.tabs = state.tabs.iter().map(Tab::restore).collect();
             self.active = state.selected.min(self.tabs.len() - 1);
         }
+        self.focus_bar = self.tab().home();
         self.profile = profile;
+        if !self.profile.persistent()
+            && let Ok(label) = std::env::var("TARNISH_PRIVATE_RAM")
+            && let Some(limit) = crate::memory::Limit::ALL
+                .into_iter()
+                .find(|item| item.label() == label)
+        {
+            self.profile.state.ram = limit;
+        }
+        self.restore_extensions();
         self
     }
     pub(super) fn sync_profile(&mut self) {
@@ -88,6 +112,20 @@ impl Browser {
         self.last_save = Instant::now();
     }
     pub(super) fn tick(&mut self, ctx: &Context) {
+        self.check_memory(ctx);
+        if let Some(job) = &self.printing {
+            use std::sync::mpsc::TryRecvError;
+            let result = match job.try_recv() {
+                Ok(Ok(n)) => Some(format!("PDF saved · {n} page(s)")),
+                Ok(Err(error)) => Some(format!("PDF failed · {error}")),
+                Err(TryRecvError::Disconnected) => Some("PDF export interrupted".into()),
+                Err(TryRecvError::Empty) => None,
+            };
+            if let Some(message) = result {
+                self.printing = None;
+                self.notify(ctx, message);
+            }
+        }
         self.passwords.tick(ctx);
         self.downloads.tick(ctx, &self.loader.blocker);
         for tab in &mut self.tabs {
@@ -97,7 +135,7 @@ impl Browser {
                 self.profile.visit(tab.url().clone(), tab.title());
             }
         }
-        if self.profile.persistent() {
+        if self.profile.persistent() && ctx.viewport_id() == ViewportId::ROOT {
             if self.last_save.elapsed() > Duration::from_secs(1) {
                 self.sync_profile();
             }
@@ -106,54 +144,95 @@ impl Browser {
     }
     pub(super) fn library(&mut self, ctx: &Context) {
         let Some(panel) = self.panel else { return };
-        let limit = (ctx.content_rect().width() - 140.).clamp(280., 490.);
-        SidePanel::right("library")
-            .default_width(355.)
-            .width_range(280.0..=limit)
-            .frame(
-                Frame::new()
-                    .fill(Color32::from_rgb(249, 251, 251))
-                    .inner_margin(16)
-                    .stroke(Stroke::new(1_f32, STRIP)),
-            )
-            .show(ctx, |ui| {
-                ui.style_mut().spacing.item_spacing = vec2(7., 8.);
-                ui.style_mut().spacing.button_padding = vec2(8., 6.);
-                ui.style_mut().visuals.override_text_color = Some(INK);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(panel.title()).size(22.).strong());
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.button("Close").clicked() {
-                            self.panel(None);
-                        }
-                    });
+        let width = ctx.content_rect().width();
+        let container = if compact_panel(ctx) {
+            SidePanel::right("library-full")
+                .exact_width(width)
+                .resizable(false)
+        } else {
+            SidePanel::right("library")
+                .default_width(355.)
+                .width_range(300.0..=(width - 340.).min(490.))
+        };
+        container.frame(panel_frame()).show(ctx, |ui| {
+            ui.style_mut().spacing.item_spacing = vec2(7., 8.);
+            ui.style_mut().spacing.button_padding = vec2(8., 6.);
+            ui.style_mut().visuals.override_text_color = Some(INK);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(panel.title()).size(22.).strong());
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button("Close").clicked() {
+                        self.panel(None);
+                    }
                 });
-                ui.separator();
-                if let Some(warning) = &self.profile.warning {
-                    ui.colored_label(Color32::DARK_RED, warning);
-                }
-                ScrollArea::vertical()
-                    .id_salt(panel.title())
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.set_min_width(ui.available_width());
-                        match panel {
-                            Panel::Settings => self.settings(ui),
-                            Panel::Passwords => {
-                                let site = self.tab().url().clone();
-                                if let Some(url) =
-                                    self.passwords.show(ui, self.profile.vault_path(), &site)
-                                {
-                                    self.panel(None);
-                                    self.current().navigate(url);
-                                }
-                            }
-                            Panel::Protection => self.protection(ui),
-                            Panel::Downloads => self.transfers(ui),
-                            _ => self.library_entries(ui, panel),
-                        }
-                    });
             });
+            ui.separator();
+            if let Some(warning) = &self.profile.warning {
+                ui.colored_label(DANGER, warning);
+            }
+            ScrollArea::vertical()
+                .id_salt(panel.title())
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    match panel {
+                        Panel::Extensions => self.extension_panel(ui),
+                        Panel::Files => self.files(ui),
+                        Panel::Print => self.print_panel(ui),
+                        Panel::Settings => self.settings(ui),
+                        Panel::Passwords => {
+                            let site = self.tab().url().clone();
+                            if let Some(url) = self.passwords.show(
+                                ui,
+                                self.profile.vault_path(),
+                                &site,
+                                &mut self.memory,
+                                self.profile.state.ram,
+                            ) {
+                                self.panel(None);
+                                self.navigate(url);
+                            }
+                        }
+                        Panel::Protection => self.protection(ui),
+                        Panel::Downloads => self.transfers(ui),
+                        _ => self.library_entries(ui, panel),
+                    }
+                });
+        });
+    }
+    fn print_panel(&mut self, ui: &mut Ui) {
+        if self.printing.is_some() {
+            ui.spinner();
+            ui.label("Saving PDF… Keep this tab open.");
+            return;
+        }
+        if self.tab().page.is_none() || self.tab().loading() {
+            ui.label("Open a document and wait for loading to finish.");
+            return;
+        }
+        ui.strong(self.tab().title());
+        ui.label("A4 · Current page colors · Up to 50 pages");
+        ui.weak("Saves page images. Text cannot be selected and page breaks can split lines. Files remain on disk in private mode.");
+        section(ui, "Save location");
+        ui.add(TextEdit::singleline(&mut self.library_filter).desired_width(f32::INFINITY));
+        let path = std::path::PathBuf::from(self.library_filter.trim());
+        if !path.is_absolute()
+            || path
+                .extension()
+                .is_none_or(|ext| !ext.eq_ignore_ascii_case("pdf"))
+        {
+            ui.label("Enter the full path including a .pdf filename.");
+        } else if path.exists() {
+            ui.label("Choose a new name to keep the existing file.");
+        } else if primary(ui, "Save PDF") && self.permit(crate::print::ESTIMATE, "Saving a PDF") {
+            self.printing = self.tab().print(path);
+            if self.printing.is_none() {
+                self.notify(
+                    ui.ctx(),
+                    "Wait for the page to finish drawing and try again",
+                );
+            }
+        }
     }
     fn library_entries(&mut self, ui: &mut Ui, panel: Panel) {
         let history = panel == Panel::History;
@@ -235,7 +314,7 @@ impl Browser {
             }
         }
         if let Some(url) = open {
-            self.current().navigate(url);
+            self.navigate(url);
             self.panel(None);
         }
     }
@@ -244,6 +323,49 @@ impl Browser {
             "Local profile"
         } else {
             "Private window · changes stay in memory"
+        });
+        section(ui, "RAM budget");
+        self.memory_settings(ui);
+        section(ui, "Page colors");
+        ui.horizontal_wrapped(|ui| {
+            use tarnish_engine::PageTheme::*;
+            for (theme, label) in [(Original, "Original"), (Light, "Light"), (Dark, "Dark")] {
+                if ui
+                    .selectable_label(self.profile.state.theme == theme, label)
+                    .clicked()
+                {
+                    self.set_theme(theme);
+                }
+            }
+        });
+        ui.collapsing("Split view shortcuts", |ui| {
+            for (i, label) in ["Side by side", "Stacked", "Grid", "Unsplit all"]
+                .iter()
+                .enumerate()
+            {
+                ui.horizontal(|ui| {
+                    ui.label(*label);
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let keys = self.profile.state.split_keys;
+                        ComboBox::from_id_salt(("split-key", i))
+                            .width(52.)
+                            .selected_text(keys[i].to_string())
+                            .show_ui(ui, |ui| {
+                                for c in 'A'..='Z' {
+                                    if ui.selectable_label(c == keys[i], c.to_string()).clicked() {
+                                        let bindings = &mut self.profile.change().split_keys;
+                                        if let Some(j) = keys.iter().position(|k| *k == c) {
+                                            bindings.swap(i, j);
+                                        } else {
+                                            bindings[i] = c;
+                                        }
+                                    }
+                                }
+                            });
+                        ui.label("Ctrl + Alt +");
+                    });
+                });
+            }
         });
         section(ui, "Address bar");
         let state = &mut self.profile.state;
@@ -264,6 +386,12 @@ impl Browser {
             });
         changed |= ui
             .checkbox(&mut state.show_shortcuts, "Show new tab shortcuts")
+            .changed();
+        changed |= ui
+            .add_enabled(
+                state.show_shortcuts,
+                Checkbox::new(&mut state.show_landscape, "Show landscape on new tabs"),
+            )
             .changed();
         changed |= ui
             .add(
@@ -338,11 +466,11 @@ impl Browser {
         if let Some(site) = remove {
             self.loader.blocker.exceptions.remove(&site);
             self.profile.change().filter_exceptions.remove(&site);
-            self.current().reload();
+            self.reload();
         }
         ui.separator();
         ui.label(concat!(
-            "Tarnish ",
+            "Tarnished ",
             env!("CARGO_PKG_VERSION"),
             "  ·  Experimental build"
         ));
@@ -362,11 +490,17 @@ impl Browser {
                     .checkbox(&mut allowed, "Allow experimental scripts this session")
                     .changed()
                 {
+                    if allowed
+                        && !self.permit(crate::memory::PAGE, "Enabling scripts and reloading")
+                    {
+                        return;
+                    }
                     if allowed {
                         self.loader.script_origins.insert(origin);
                     } else {
                         self.loader.script_origins.remove(&origin);
                     }
+                    // Revocation always tears down the old scripted renderer.
                     self.current().reload();
                     return;
                 }
@@ -384,11 +518,11 @@ impl Browser {
                     self.loader.blocker.exceptions.insert(origin);
                 }
                 self.profile.change().filter_exceptions = self.loader.blocker.exceptions.clone();
-                self.current().reload();
+                self.reload();
                 return;
             }
         }
-        ui.weak("Tarnish uses EasyList, EasyPrivacy and uBlock community filters. Site exceptions apply to the exact origin.");
+        ui.weak("Tarnished uses EasyList, EasyPrivacy and uBlock community filters. Site exceptions apply to the exact origin.");
         if let Some(page) = &self.tab().page {
             let net = &page.network;
             section(ui, "This page");
@@ -415,9 +549,9 @@ impl Browser {
                 ui.separator();
                 ui.colored_label(
                     if fetch.result == "blocked" {
-                        Color32::DARK_RED
+                        DANGER
                     } else {
-                        TEAL
+                        ACCENT
                     },
                     format!("{}   {}   {} ms", fetch.result, fetch.kind, fetch.ms),
                 );
@@ -428,6 +562,7 @@ impl Browser {
     pub(super) fn prepare_download(&mut self, url: &Url) {
         self.downloads.url = url.to_string();
         self.downloads.checksum.clear();
+        self.downloads.verify = false;
         self.downloads.error.clear();
         self.panel(Some(Panel::Downloads));
     }
@@ -439,24 +574,48 @@ impl Browser {
                 .hint_text("Paste a file URL")
                 .margin(8),
         );
-        ui.add(
-            TextEdit::singleline(&mut d.checksum)
-                .desired_width(f32::INFINITY)
-                .hint_text("Expected SHA-256 (optional)")
-                .margin(8),
-        );
-        if primary(ui, "Save to Downloads")
+        if ui
+            .checkbox(&mut d.verify, "Verify SHA-256 checksum")
+            .changed()
+            && !d.verify
+        {
+            d.checksum.clear();
+            d.error.clear();
+        }
+        if d.verify {
+            ui.add(
+                TextEdit::singleline(&mut d.checksum)
+                    .desired_width(f32::INFINITY)
+                    .hint_text("Expected SHA-256 (64 hex digits)")
+                    .margin(8),
+            );
+        }
+        if ui
+            .add_enabled_ui(!d.url.trim().is_empty(), |ui| {
+                primary(ui, "Save to Downloads")
+            })
+            .inner
+            && self.memory.permit(
+                self.profile.state.ram,
+                crate::memory::DOWNLOAD,
+                "Starting a download",
+            )
             && let Err(e) = d.enqueue()
         {
             d.error = e.to_string();
         }
         if !d.error.is_empty() {
-            ui.colored_label(Color32::DARK_RED, &d.error);
+            ui.colored_label(DANGER, &d.error);
         }
         ui.weak(
             "Files are never opened automatically. Verify the source before opening a download.",
         );
-        if ui.small_button("Clear finished entries").clicked() {
+        if d.items.is_empty() {
+            ui.separator();
+            ui.label("No downloads this session.");
+        } else if d.items.iter().any(|item| item.progress().status.finished())
+            && ui.button("Clear finished entries").clicked()
+        {
             d.items.retain(|item| !item.progress().status.finished());
         }
         let mut retry = None;
@@ -469,7 +628,7 @@ impl Browser {
                 let total = p.total.map(size).unwrap_or_else(|| "unknown size".into());
                 match &p.status {
                     Status::Done(path, sha) => {
-                        ui.colored_label(TEAL, format!("Saved  ·  {}", size(p.bytes)));
+                        ui.colored_label(ACCENT, format!("Saved  ·  {}", size(p.bytes)));
                         ui.label(path.display().to_string());
                         ui.horizontal(|ui| {
                             if ui.small_button("Copy path").clicked() {
@@ -485,7 +644,7 @@ impl Browser {
                     }
                     Status::Failed(_) | Status::Cancelled => {
                         if let Status::Failed(e) = &p.status {
-                            ui.colored_label(Color32::DARK_RED, e);
+                            ui.colored_label(DANGER, e);
                         } else {
                             ui.label("Cancelled");
                         }
@@ -496,7 +655,7 @@ impl Browser {
                     _ => {
                         if let Some(total) = p.total {
                             ui.add(
-                                ProgressBar::new(p.bytes as f32 / total.max(1) as f32).fill(TEAL),
+                                ProgressBar::new(p.bytes as f32 / total.max(1) as f32).fill(ACCENT),
                             );
                         }
                         ui.label(format!("{:?}  ·  {} of {total}", p.status, size(p.bytes)));
@@ -520,6 +679,11 @@ impl Browser {
                             }
                             if matches!(p.status, Status::Paused)
                                 && ui.small_button("Resume").clicked()
+                                && self.memory.permit(
+                                    self.profile.state.ram,
+                                    crate::memory::DOWNLOAD,
+                                    "Resuming this download",
+                                )
                             {
                                 item.resume();
                             }
@@ -531,7 +695,13 @@ impl Browser {
                 }
             });
         }
-        if let Some((url, expected)) = retry {
+        if let Some((url, expected)) = retry
+            && self.memory.permit(
+                self.profile.state.ram,
+                crate::memory::DOWNLOAD,
+                "Retrying a download",
+            )
+        {
             d.url = url;
             d.checksum = expected;
             if let Err(e) = d.enqueue() {

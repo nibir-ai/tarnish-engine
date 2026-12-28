@@ -1,0 +1,17 @@
+body { background:#fafafa;color:#191b20;font:16px sans-serif;margin:0 }
+main { max-width:860px;margin:0 auto;padding:36px 24px }
+header { color:#595d64; font-size:15px; margin-bottom:22px }
+header a { color:#bd1233;font-size:26px;font-weight:bold }
+a { color:#191b20;text-decoration:none }
+form,article {display:flex;gap:16px}
+form {gap:8px}
+input[type=search] {box-sizing:border-box;flex-grow:1;min-width:0;height:46px;padding:10px 16px;border:1px solid #c6c8cf;border-radius:12px;font-size:17px}
+button {background:#292d35;color:white;border:0;border-radius:12px;width:104px;height:46px;font-size:16px}
+.notice {margin:16px 0 28px;color:#60636c;font-size:14px}
+article {margin-bottom:22px}
+article div {min-width:0;flex:1}
+article img {border-radius:10px}
+h2 {font-size:20px;line-height:1.35;margin:4px 0 8px}
+p {line-height:1.5;color:#525760;margin:8px 0}
+.cover {width:480px;max-width:100%;margin-bottom:16px}
+@media (max-width:600px) {article {display:block} main {padding:20px 14px}}

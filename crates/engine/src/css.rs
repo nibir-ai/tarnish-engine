@@ -1,5 +1,7 @@
 //! Tokenization and selector matching use Servo crates. We choose origins,
 //! specificity, source order, inheritance and conversion to layout values here.
+mod grid;
+mod math;
 use cosmic_text::{Align, Family, Weight};
 use cssparser::{
     AtRuleParser, CowRcStr, DeclarationParser, ParseError, Parser, ParserState,
@@ -11,7 +13,7 @@ use selectors::{
     parser::{ParseRelative, SelectorList},
 };
 use std::{borrow::Cow, collections::HashMap, rc::Rc};
-use taffy::prelude::*;
+use taffy::{prelude::*, style::Overflow};
 pub type Color = [u8; 4];
 
 struct Declaration {
@@ -93,6 +95,7 @@ fn declarations(p: &mut Parser) -> Vec<Declaration> {
         .collect()
 }
 struct Rule {
+    clearfix: bool,
     list: SelectorList<Simple>,
     declarations: Vec<Declaration>,
     author: bool,
@@ -104,21 +107,49 @@ struct Media {
     min: Option<f32>,
     max: Option<f32>,
 }
+pub(crate) fn media_matches(media: &str, width: f32) -> bool {
+    media.trim().is_empty()
+        || media
+            .to_ascii_lowercase()
+            .split(',')
+            .take(16)
+            .filter_map(Media::parse)
+            .any(|m| m.matches(width))
+}
 impl Media {
     fn matches(self, width: f32) -> bool {
         self.min.is_none_or(|min| width >= min) && self.max.is_none_or(|max| width <= max)
     }
     fn parse(s: &str) -> Option<Self> {
         let mut query = Self::default();
-        for part in s.trim().split(" and ") {
+        let normalized = s.split_ascii_whitespace().collect::<Vec<_>>().join(" ");
+        for part in normalized.split(" and ") {
             let part = part.trim();
             if matches!(part, "screen" | "all" | "only screen") {
                 continue;
             }
-            let (key, value) = part.strip_prefix('(')?.strip_suffix(')')?.split_once(':')?;
+            let expr = part.strip_prefix('(')?.strip_suffix(')')?.trim();
+            let (key, value) = if let Some(condition) = expr.split_once(':') {
+                condition
+            } else if let Some((left, right)) = expr.split_once(">=") {
+                match (left.trim(), right.trim()) {
+                    ("width", v) => ("min-width", v),
+                    (v, "width") => ("max-width", v),
+                    _ => return None,
+                }
+            } else if let Some((left, right)) = expr.split_once("<=") {
+                match (left.trim(), right.trim()) {
+                    ("width", v) => ("max-width", v),
+                    (v, "width") => ("min-width", v),
+                    _ => return None,
+                }
+            } else {
+                return None;
+            };
             let value = value.trim();
             let length = || {
                 Units {
+                    rem: 16.,
                     em: 16.,
                     viewport: [0.; 2],
                 }
@@ -128,6 +159,9 @@ impl Media {
                 "min-width" => query.min = Some(length()?),
                 "max-width" => query.max = Some(length()?),
                 "prefers-color-scheme" if value == "light" => {}
+                "prefers-reduced-motion" if value == "no-preference" => {}
+                "hover" | "any-hover" if value == "hover" => {}
+                "pointer" | "any-pointer" if value == "fine" => {}
                 _ => return None,
             }
         }
@@ -184,22 +218,98 @@ impl<'i> AtRuleParser<'i> for Rules {
     }
 }
 impl<'i> QualifiedRuleParser<'i> for Rules {
-    type Prelude = SelectorList<Simple>;
+    type Prelude = (SelectorList<Simple>, bool);
     type QualifiedRule = Vec<Rule>;
     type Error = ();
     fn parse_prelude(&mut self, p: &mut Parser<'i>) -> Result<Self::Prelude, ParseError<()>> {
-        SelectorList::parse(&scraper::selector::Parser, p, ParseRelative::No)
-            .map_err(|_| ParseError::unexpected_token())
+        // Unsupported dynamic pseudo-classes should not drop the static
+        // members of a grouped rule (e.g. ".button, .button:hover").
+        let start = p.position();
+        let list = SelectorList::parse_forgiving(&scraper::selector::Parser, p, ParseRelative::No)
+            .map_err(|_| ParseError::unexpected_token())?;
+        let raw = p.slice_from(start);
+        // Recognize the common empty clearing pseudo-element separately.
+        // Never apply its colors, margins or other styles to the parent.
+        if raw.trim_end().ends_with(":after")
+            && let Some(parents) = raw
+                .split(',')
+                .map(|selector| {
+                    let s = selector.trim();
+                    s.strip_suffix("::after")
+                        .or_else(|| s.strip_suffix(":after"))
+                        .filter(|prefix| {
+                            !prefix.is_empty() && !prefix.ends_with(char::is_whitespace)
+                        })
+                })
+                .collect::<Option<Vec<_>>>()
+            && let Ok(parents) = SelectorList::parse_forgiving(
+                &scraper::selector::Parser,
+                &mut Parser::new(&parents.join(",")),
+                ParseRelative::No,
+            )
+        {
+            return Ok((parents, true));
+        }
+        if raw.contains(":link") || raw.contains(":any-link") {
+            // Preserve attribute strings and escaped identifiers. Treat links
+            // uniformly without exposing a user's history to the cascade.
+            let mut tokens = Parser::new(raw);
+            let mut from = tokens.position();
+            let mut output = String::new();
+            loop {
+                let pos = tokens.position();
+                let Ok(token) = tokens.next_including_whitespace() else {
+                    break;
+                };
+                if matches!(token, Token::Colon)
+                    && tokens
+                        .try_parse(|p| match p.next_including_whitespace()? {
+                            Token::Ident(key) if matches!(&**key, "link" | "any-link") => Ok(()),
+                            _ => Err(ParseError::<()>::unexpected_token()),
+                        })
+                        .is_ok()
+                {
+                    output.push_str(tokens.slice(from..pos));
+                    output.push_str(":where(a,area)[href]");
+                    from = tokens.position();
+                }
+            }
+            output.push_str(tokens.slice_from(from));
+            return SelectorList::parse_forgiving(
+                &scraper::selector::Parser,
+                &mut Parser::new(&output),
+                ParseRelative::No,
+            )
+            .map(|list| (list, false))
+            .map_err(|_| ParseError::unexpected_token());
+        }
+        Ok((list, false))
     }
     fn parse_block(
         &mut self,
-        list: Self::Prelude,
+        (list, clearfix): Self::Prelude,
         _: &ParserState,
         p: &mut Parser<'i>,
     ) -> Result<Vec<Rule>, ParseError<()>> {
+        let declarations = declarations(p);
+        if clearfix
+            && !(declarations
+                .iter()
+                .any(|d| d.name == "clear" && d.value == "both")
+                && declarations
+                    .iter()
+                    .any(|d| d.name == "display" && matches!(d.value.as_str(), "block" | "table"))
+                && declarations.iter().any(|d| {
+                    d.name == "content"
+                        && matches!(d.value.as_str(), "\"\"" | "''" | "\" \"" | "' '")
+                }))
+        {
+            return Ok(vec![]);
+        }
         Ok(vec![Rule {
             list,
-            declarations: declarations(p),
+            clearfix,
+            declarations,
             author: self.0,
             media: vec![],
         }])
@@ -208,37 +318,49 @@ impl<'i> QualifiedRuleParser<'i> for Rules {
 
 #[derive(Clone, Copy)]
 pub struct Font {
+    root_size: f32,
     pub size: f32,
     pub leading: f32,
     pub weight: Weight,
     pub italic: bool,
     pub family: Family<'static>,
     pub color: Color,
+    pub svg_fill: Option<Color>,
     pub underline: bool,
     pub align: Option<Align>,
     pub pre: bool,
+    pub pre_line: bool,
     pub nowrap: bool,
+    pub break_all: bool,
+    pub break_word: bool,
     pub markers: bool,
 }
 impl Default for Font {
     fn default() -> Self {
         Self {
             size: 16.,
+            root_size: 16.,
             leading: 1.3,
             weight: Weight::NORMAL,
             italic: false,
             family: Family::Serif,
             color: [0, 0, 0, 255],
+            svg_fill: None,
             underline: false,
             align: None,
             pre: false,
+            pre_line: false,
             nowrap: false,
+            break_all: false,
+            break_word: false,
             markers: true,
         }
     }
 }
 #[derive(Clone, Copy)]
 pub struct Background {
+    pub dot: Option<(Color, f32)>,
+    pub size: [f32; 2],
     pub repeat: [bool; 2],
     pub position: [f32; 2],
     pub fraction: [f32; 2],
@@ -246,6 +368,8 @@ pub struct Background {
 impl Default for Background {
     fn default() -> Self {
         Self {
+            dot: None,
+            size: [0.; 2],
             repeat: [true; 2],
             position: [0.; 2],
             fraction: [0.; 2],
@@ -253,6 +377,20 @@ impl Default for Background {
     }
 }
 impl Background {
+    // Two coincident stops produce a hard-edged circular dot. Split at
+    // the outer commas so functional colors like rgba() remain intact.
+    fn circle(value: &str, units: Units) -> Option<(Color, f32)> {
+        let args = value.strip_prefix("radial-gradient(")?.strip_suffix(')')?;
+        let (shape, stops) = args.split_once(',')?;
+        let (first, last) = stops.rsplit_once(',')?;
+        if shape.trim() != "circle" || !matches!(last.trim(), "transparent 0" | "transparent 0px") {
+            return None;
+        }
+        let (ink, radius) = first.trim().rsplit_once(' ')?;
+        let radius = units.px(radius)?;
+        (radius > 0.).then_some((color(ink.trim())?, radius))
+    }
+
     fn parse(&mut self, value: &str, units: Units) {
         let mut parser = Parser::new(value);
         let rest = if parser.expect_url().is_ok() {
@@ -296,8 +434,24 @@ impl Background {
         }
     }
 }
+#[derive(Clone, Copy, PartialEq)]
+pub enum TablePart {
+    None,
+    Table,
+    Caption,
+    Group,
+    Row,
+    Cell { cols: usize, rows: usize },
+}
+
 #[derive(Clone)]
 pub struct Computed {
+    pub table: TablePart,
+    pub positioned: bool,
+    pub contain_image: bool,
+    pub translate: [[f32; 2]; 2],
+    pub z_index: i32,
+    pub vertical_align: Option<AlignSelf>,
     pub image: Option<String>,
     pub tile: Background,
     pub atomic_inline: bool,
@@ -347,6 +501,9 @@ fn substitute(
         }
         let expanded = vars
             .get(key)
+            // Initial custom properties are invalid and trigger var() fallback.
+            // An explicitly empty token list is valid and contributes no text.
+            .filter(|raw| !raw.eq_ignore_ascii_case("initial"))
             .and_then(|raw| {
                 if stack.iter().any(|k| k == key) {
                     return None;
@@ -387,6 +544,25 @@ impl Cascade {
         self.extend_from(s, author, None);
     }
     pub fn extend_from(&mut self, s: &str, author: bool, base: Option<&url::Url>) {
+        self.extend_media(s, author, base, None);
+    }
+    pub fn extend_media(
+        &mut self,
+        s: &str,
+        author: bool,
+        base: Option<&url::Url>,
+        media: Option<&str>,
+    ) {
+        let conditions = media.filter(|m| !m.trim().is_empty()).map(|m| {
+            m.to_ascii_lowercase()
+                .split(',')
+                .filter_map(Media::parse)
+                .take(16)
+                .collect::<Vec<_>>()
+        });
+        if conditions.as_ref().is_some_and(Vec::is_empty) {
+            return;
+        }
         let mut parser = Parser::new(s);
         use selectors::parser::Component;
         for mut rule in StyleSheetParser::new(&mut parser, &mut Rules(author, 0))
@@ -394,6 +570,9 @@ impl Cascade {
             .flatten()
             .take(16384usize.saturating_sub(self.rules.len()))
         {
+            if let Some(group) = &conditions {
+                rule.media.push(group.clone());
+            }
             if let Some(base) = base {
                 for declaration in &mut rule.declarations {
                     if let Some(path) = &declaration.image {
@@ -405,6 +584,9 @@ impl Cascade {
             // The rightmost compound must match this element. The full
             // selector still decides ancestry, pseudo-classes and specificity.
             for selector in rule.list.slice() {
+                if matches!(selector.iter().next(), Some(Component::Invalid(_))) {
+                    continue;
+                }
                 let mut bucket = None;
                 for part in selector.iter() {
                     match part {
@@ -469,6 +651,7 @@ impl Cascade {
         };
         let inline = declarations(&mut Parser::new(s));
         let mut order = Vec::new();
+        let mut clearfix = false;
         let mut caches = matching::SelectorCaches::default();
         let mut context = matching::MatchingContext::new(
             matching::MatchingMode::Normal,
@@ -495,6 +678,10 @@ impl Cascade {
                 .map(|s| s.specificity())
                 .max();
             if let Some(score) = specificity {
+                if rule.clearfix {
+                    clearfix = true;
+                    continue;
+                }
                 for d in &rule.declarations {
                     order.push(((d.important, rule.author, score), d));
                 }
@@ -546,6 +733,12 @@ impl Cascade {
             })
             .collect();
         let mut out = Computed {
+            table: TablePart::None,
+            positioned: false,
+            contain_image: false,
+            translate: [[0.; 2]; 2],
+            z_index: 0,
+            vertical_align: None,
             atomic_inline: false,
             tile: Background::default(),
             image,
@@ -565,6 +758,7 @@ impl Cascade {
             shrink: false,
         };
         let mut units = Units {
+            rem: parent.root_size,
             em: parent.size,
             viewport,
         };
@@ -579,7 +773,13 @@ impl Cascade {
             }
         }
         units.em = out.font.size;
-        if matches!(el.value().name(), "img" | "svg" | "table" | "td") {
+        // The root font declaration itself resolves rem against the initial
+        // size. Its other properties and all descendants use the result.
+        if el.value().name() == "html" && el.parent().and_then(ElementRef::wrap).is_none() {
+            out.font.root_size = out.font.size;
+            units.rem = out.font.size;
+        }
+        if matches!(el.value().name(), "img" | "svg" | "table" | "td" | "th") {
             for name in ["width", "height"] {
                 if let Some(v) = el.attr(name) {
                     out.property(name, v, units);
@@ -599,6 +799,32 @@ impl Cascade {
         for (name, v) in values {
             out.property(name, &v, units);
         }
+        if let TablePart::Cell { cols, rows } = &mut out.table {
+            let span = |name| {
+                el.attr(name)
+                    .and_then(|v| v.trim().parse::<usize>().ok())
+                    .unwrap_or(1)
+            };
+            *cols = span("colspan").max(1);
+            *rows = span("rowspan");
+        }
+        if !out.positioned {
+            out.layout.inset = auto();
+            out.z_index = 0;
+        } else if out.layout.position == Position::Absolute {
+            out.inline = false;
+            out.atomic_inline = false;
+        } else if out.inline {
+            out.inline = false;
+            out.atomic_inline = true;
+        }
+        if clearfix && out.layout.display == Display::Block && !out.inline {
+            out.layout.display = Display::FlowRoot;
+        }
+        if out.layout.float.is_floated() {
+            out.inline = false;
+            out.atomic_inline = false;
+        }
         out
     }
 }
@@ -613,24 +839,34 @@ fn ratio(s: &str) -> Option<f32> {
 }
 #[derive(Clone, Copy)]
 struct Units {
+    rem: f32,
     em: f32,
     viewport: [f32; 2],
 }
 impl Units {
+    fn factor(self, suffix: &str) -> Option<f32> {
+        let [w, h] = self.viewport;
+        Some(match suffix {
+            "rem" => self.rem,
+            "em" => self.em,
+            "px" => 1.,
+            "pt" => 4. / 3.,
+            "vw" | "dvw" | "svw" | "lvw" => w * 0.01,
+            "vh" | "dvh" | "svh" | "lvh" => h * 0.01,
+            "vmin" => w.min(h) * 0.01,
+            "vmax" => w.max(h) * 0.01,
+            _ => return None,
+        })
+    }
     fn px(self, s: &str) -> Option<f32> {
-        for (suffix, factor) in [
-            ("rem", 16.),
-            ("em", self.em),
-            ("px", 1.),
-            ("pt", 4. / 3.),
-            ("vw", self.viewport[0] * 0.01),
-            ("vh", self.viewport[1] * 0.01),
-        ] {
-            if let Some(n) = s.strip_suffix(suffix) {
-                return Some((number(n)? * factor).clamp(-100_000., 100_000.));
-            }
+        if s.ends_with(')') {
+            return math::pixels(self, s);
         }
-        number(s)
+        let pos = s.trim_end_matches(|c: char| c.is_ascii_alphabetic()).len();
+        if pos == s.len() {
+            return number(s);
+        }
+        Some((number(&s[..pos])? * self.factor(&s[pos..])?).clamp(-100_000., 100_000.))
     }
     fn resolve(self, s: &str) -> Option<f32> {
         ratio(s).map(|v| v * self.em).or_else(|| self.px(s))
@@ -704,8 +940,22 @@ fn shorthand_font(value: &str) -> Option<(&str, Option<&str>, &str)> {
     }
     None
 }
+// Whitespace inside a function such as minmax(0, 1fr) is not a track boundary.
+fn components(value: &str) -> impl Iterator<Item = &str> {
+    let mut depth = 0;
+    value
+        .split(move |c: char| {
+            match c {
+                '(' | '[' => depth += 1,
+                ')' | ']' if depth > 0 => depth -= 1,
+                _ => {}
+            }
+            depth == 0 && c.is_ascii_whitespace()
+        })
+        .filter(|s| !s.is_empty())
+}
 fn edges<T: Copy>(v: &str, parse: impl Fn(&str) -> Option<T>) -> Option<Rect<T>> {
-    let mut parts = v.split_ascii_whitespace();
+    let mut parts = components(v);
     let top = parse(parts.next()?)?;
     let right = match parts.next() {
         Some(x) => parse(x)?,
@@ -728,10 +978,10 @@ fn edges<T: Copy>(v: &str, parse: impl Fn(&str) -> Option<T>) -> Option<Rect<T>>
 }
 fn side<T>(r: &mut Rect<T>, k: &str, v: T) {
     match k {
-        "left" => r.left = v,
-        "right" => r.right = v,
-        "top" => r.top = v,
-        "bottom" => r.bottom = v,
+        "left" | "inline-start" => r.left = v,
+        "right" | "inline-end" => r.right = v,
+        "top" | "block-start" => r.top = v,
+        "bottom" | "block-end" => r.bottom = v,
         _ => {}
     }
 }
@@ -740,15 +990,155 @@ impl Computed {
         let s = &mut self.layout;
         let f = &mut self.font;
         match k {
+            "float" => {
+                use taffy::style::Float;
+                s.float = match v {
+                    "left" | "inline-start" => Float::Left,
+                    "right" | "inline-end" => Float::Right,
+                    "none" => Float::None,
+                    _ => return,
+                };
+            }
+            "clear" => {
+                use taffy::style::Clear;
+                s.clear = match v {
+                    "left" | "inline-start" => Clear::Left,
+                    "right" | "inline-end" => Clear::Right,
+                    "both" => Clear::Both,
+                    "none" => Clear::None,
+                    _ => return,
+                };
+            }
+            "transform" | "translate" => {
+                let axis = |v: &str| {
+                    ratio(v)
+                        .map(|n| [0., n])
+                        .or_else(|| u.px(v).map(|n| [n, 0.]))
+                };
+                let (x, y) = if v == "none" {
+                    ("0", "0")
+                } else if k == "translate" {
+                    v.split_once(' ').unwrap_or((v, "0"))
+                } else if let Some((name, args)) =
+                    v.strip_suffix(')').and_then(|s| s.split_once('('))
+                {
+                    match name {
+                        "translatex" => (args, "0"),
+                        "translatey" => ("0", args),
+                        "translate" => args.split_once(',').unwrap_or((args, "0")),
+                        "translate3d" => {
+                            let Some((rest, z)) = args.rsplit_once(',') else {
+                                return;
+                            };
+                            if !matches!(z.trim(), "0" | "0px") {
+                                return;
+                            }
+                            let Some(pair) = rest.split_once(',') else {
+                                return;
+                            };
+                            pair
+                        }
+                        _ => return,
+                    }
+                } else {
+                    return;
+                };
+                if let (Some(x), Some(y)) = (axis(x.trim()), axis(y.trim())) {
+                    self.translate = [x, y];
+                }
+            }
+            "inset-inline-start" | "inset-inline-end" | "inset-block-start" | "inset-block-end" => {
+                if let Some(offset) = u.dim(v) {
+                    side(&mut s.inset, &k[6..], offset);
+                }
+            }
+            "inset-inline" | "inset-block" => {
+                let mut values = components(v);
+                let Some(first) = values.next() else {
+                    return;
+                };
+                if let (Some(a), Some(b)) = (u.dim(first), u.dim(values.next().unwrap_or(first))) {
+                    if k == "inset-inline" {
+                        s.inset.left = a;
+                        s.inset.right = b;
+                    } else {
+                        s.inset.top = a;
+                        s.inset.bottom = b;
+                    }
+                }
+            }
+            "position" => {
+                s.position = match v {
+                    "absolute" => Position::Absolute,
+                    "static" => Position::Static,
+                    "relative" => Position::Relative,
+                    _ => return,
+                };
+                self.positioned = v != "static";
+            }
+            "z-index" => {
+                if v == "auto" {
+                    self.z_index = 0;
+                } else if let Ok(index) = v.parse() {
+                    self.z_index = index;
+                }
+            }
+            "inset" => {
+                if let Some(inset) = edges(v, |x| u.dim(x)) {
+                    s.inset = inset;
+                }
+            }
+            "left" | "right" | "top" | "bottom" => {
+                if let Some(offset) = u.dim(v) {
+                    side(&mut s.inset, k, offset);
+                }
+            }
+            "overflow" | "overflow-x" | "overflow-y" => {
+                let clip = |v| match v {
+                    "hidden" => Some(Overflow::Hidden),
+                    "clip" => Some(Overflow::Clip),
+                    // Keep content reachable by page scrolling until individual
+                    // scroll containers have their own input and scroll state.
+                    "visible" | "scroll" | "auto" => Some(Overflow::Visible),
+                    _ => None,
+                };
+                if k == "overflow" {
+                    let mut parts = v.split_ascii_whitespace();
+                    if let Some(x) = parts.next()
+                        && let Some((x, y)) = clip(x).zip(clip(parts.next().unwrap_or(x)))
+                        && parts.next().is_none()
+                    {
+                        s.overflow.x = x;
+                        s.overflow.y = y;
+                    }
+                } else if let Some(value) = clip(v) {
+                    if k == "overflow-x" {
+                        s.overflow.x = value;
+                    } else {
+                        s.overflow.y = value;
+                    }
+                }
+            }
             "display" => {
                 s.display = match v {
                     "none" => Display::None,
-                    "flex" | "inline-flex" => Display::Flex,
+                    "flex" | "inline-flex" | "table-row" => Display::Flex,
+                    "table-caption" | "table-cell" | "table-row-group" | "table-header-group"
+                    | "table-footer-group" => Display::Block,
                     "grid" | "inline-grid" => Display::Grid,
-                    "block" | "inline" | "inline-block" | "flow-root" | "list-item" | "table" => {
-                        Display::Block
-                    }
+                    "flow-root" => Display::FlowRoot,
+                    "block" | "inline" | "inline-block" | "list-item" | "table" => Display::Block,
                     _ => return,
+                };
+                self.table = match v {
+                    "table" => TablePart::Table,
+                    "table-caption" => TablePart::Caption,
+                    "table-row-group" | "table-header-group" | "table-footer-group" => {
+                        TablePart::Group
+                    }
+                    "table-row" => TablePart::Row,
+                    "table-cell" => TablePart::Cell { cols: 1, rows: 1 },
+                    _ => TablePart::None,
                 };
                 self.inline = v == "inline";
                 self.atomic_inline = matches!(v, "inline-block" | "inline-flex" | "inline-grid");
@@ -760,6 +1150,13 @@ impl Computed {
                     BoxSizing::ContentBox
                 }
             }
+            "fill" => {
+                f.svg_fill=match v {
+                    "currentcolor"=>Some(f.color),
+                    "none"=>Some([0;4]),
+                    _=>color(v)
+                }
+            }
             "color" => {
                 if let Some(c) = color(v) {
                     f.color = c
@@ -769,6 +1166,13 @@ impl Computed {
                 self.tile = Background::default();
                 self.tile.parse(v, u);
                 self.background = color(v).unwrap_or([0; 4]);
+            }
+            "object-fit" => self.contain_image = v == "contain",
+            "background-image" => self.tile.dot = Background::circle(v, u),
+            "background-size" => {
+                let mut parts = components(v);
+                self.tile.size =
+                    std::array::from_fn(|_| parts.next().and_then(|n| u.px(n)).unwrap_or(0.));
             }
             "background-position" | "background-repeat" => self.tile.parse(v, u),
             "background-color" => {
@@ -817,8 +1221,33 @@ impl Computed {
                 }
             }
             "white-space" => {
-                f.pre = v.starts_with("pre");
+                if !matches!(
+                    v,
+                    "normal" | "nowrap" | "pre" | "pre-line" | "pre-wrap" | "break-spaces"
+                ) {
+                    return;
+                }
+                f.pre = matches!(v, "pre" | "pre-wrap" | "break-spaces");
+                f.pre_line = v == "pre-line";
                 f.nowrap = matches!(v, "pre" | "nowrap");
+            }
+            "overflow-wrap" | "word-wrap" => match v {
+                "anywhere" | "break-word" => f.break_word = true,
+                "normal" => f.break_word = false,
+                _ => {}
+            },
+            "word-break" => match v {
+                "break-all" => f.break_all = true,
+                "normal" => f.break_all = false,
+                _ => {}
+            },
+            "vertical-align" => {
+                self.vertical_align = match v {
+                    "top" | "text-top" => Some(AlignSelf::START),
+                    "middle" => Some(AlignSelf::CENTER),
+                    "bottom" | "text-bottom" => Some(AlignSelf::END),
+                    _ => None,
+                }
             }
             "list-style" | "list-style-type" => {
                 f.markers = !v.split_whitespace().any(|s| s == "none")
@@ -915,11 +1344,13 @@ impl Computed {
                 }
             }
             "max-width" | "max-inline-size" => {
-                if let Some(d) = u.dim(v) {
+                if v == "none" {
+                    s.max_size.width = auto();
+                } else if let Some(d) = u.dim(v) {
                     s.max_size.width = d
                 }
             }
-            "max-height" => {
+            "max-height" | "max-block-size" => {
                 if let Some(d) = u.dim(v) {
                     s.max_size.height = d
                 }
@@ -929,18 +1360,49 @@ impl Computed {
                     s.min_size.width = d
                 }
             }
-            "min-height" => {
+            "min-height" | "min-block-size" => {
                 if let Some(d) = u.dim(v) {
                     s.min_size.height = d
                 }
             }
-            "gap" | "column-gap" | "row-gap" => {
+            "gap" | "grid-gap" => {
+                let mut parts = components(v);
+                if let Some(row) = parts.next().and_then(|n| u.len(n))
+                    && let Some(col) = parts.next().map_or(Some(row), |n| u.len(n))
+                    && parts.next().is_none()
+                {
+                    s.gap = Size {
+                        width: col,
+                        height: row,
+                    };
+                }
+            }
+            "column-gap" | "grid-column-gap" => {
                 if let Some(value) = u.len(v) {
-                    if k != "column-gap" {
-                        s.gap.height = value;
-                    }
-                    if k != "row-gap" {
-                        s.gap.width = value;
+                    s.gap.width = value
+                }
+            }
+            "row-gap" | "grid-row-gap" => {
+                if let Some(value) = u.len(v) {
+                    s.gap.height = value
+                }
+            }
+            "aspect-ratio" => {
+                let pair = v.split_once('/').unwrap_or((v, "1"));
+                if let (Some(w), Some(h)) = (number(pair.0.trim()), number(pair.1.trim()))
+                    && w > 0.
+                    && h > 0.
+                    && (w / h).is_finite()
+                {
+                    s.aspect_ratio = Some(w / h);
+                }
+            }
+            "flex-flow" => {
+                for part in v.split_whitespace() {
+                    if matches!(part, "nowrap" | "wrap" | "wrap-reverse") {
+                        self.property("flex-wrap", part, u);
+                    } else {
+                        self.property("flex-direction", part, u);
                     }
                 }
             }
@@ -953,16 +1415,51 @@ impl Computed {
                 }
             }
             "flex-wrap" => {
-                if v == "wrap" {
-                    s.flex_wrap = FlexWrap::Wrap
+                s.flex_wrap = match v {
+                    "wrap" => FlexWrap::Wrap,
+                    "nowrap" => FlexWrap::NoWrap,
+                    "wrap-reverse" => FlexWrap::WrapReverse,
+                    _ => return,
                 }
             }
-            "flex" | "flex-grow" => {
-                if let Some(n) = v.split_whitespace().next().and_then(number) {
-                    s.flex_grow = n;
-                    if k == "flex" {
-                        s.flex_basis = zero()
+            "flex" => {
+                let parts = components(v).take(4).collect::<Vec<_>>();
+                let (grow, shrink, basis) = match parts.as_slice() {
+                    ["none"] => (0., 0., auto()),
+                    ["initial"] => (0., 1., auto()),
+                    [one] if number(one).is_none() => {
+                        let Some(size) = u.dim(one) else { return };
+                        (1., 1., size)
                     }
+                    [a, rest @ ..] => {
+                        let Some(grow) = number(a) else { return };
+                        let (shrink, rest) = match rest.split_first() {
+                            Some((second, rest)) if number(second).is_some() => {
+                                (number(second).unwrap(), rest)
+                            }
+                            _ => (1., rest),
+                        };
+                        let basis = match rest {
+                            [] => percent(0_f32),
+                            [size] => {
+                                let Some(size) = u.dim(size) else { return };
+                                size
+                            }
+                            _ => return,
+                        };
+                        (grow, shrink, basis)
+                    }
+                    _ => return,
+                };
+                if grow >= 0. && shrink >= 0. {
+                    s.flex_grow = grow;
+                    s.flex_shrink = shrink;
+                    s.flex_basis = basis;
+                }
+            }
+            "flex-grow" => {
+                if let Some(n) = number(v).filter(|n| *n >= 0.) {
+                    s.flex_grow = n
                 }
             }
             "flex-shrink" => {
@@ -977,53 +1474,25 @@ impl Computed {
             }
             "align-items" => {
                 s.align_items = match v {
-                    "center" => Some(AlignItems::Center),
-                    "start" | "flex-start" => Some(AlignItems::Start),
-                    "end" | "flex-end" => Some(AlignItems::End),
-                    "stretch" => Some(AlignItems::Stretch),
-                    _ => None,
+                    "center" => AlignItems::CENTER,
+                    "start" | "flex-start" => AlignItems::START,
+                    "end" | "flex-end" => AlignItems::END,
+                    "stretch" => AlignItems::STRETCH,
+                    _ => Default::default(),
                 }
             }
             "justify-content" => {
                 s.justify_content = match v {
-                    "center" => Some(JustifyContent::Center),
-                    "end" | "flex-end" => Some(JustifyContent::End),
-                    "space-between" => Some(JustifyContent::SpaceBetween),
-                    "space-around" => Some(JustifyContent::SpaceAround),
-                    "space-evenly" => Some(JustifyContent::SpaceEvenly),
-                    _ => None,
+                    "center" => JustifyContent::CENTER,
+                    "end" | "flex-end" => JustifyContent::END,
+                    "space-between" => JustifyContent::SPACE_BETWEEN,
+                    "space-around" => JustifyContent::SPACE_AROUND,
+                    "space-evenly" => JustifyContent::SPACE_EVENLY,
+                    _ => Default::default(),
                 }
             }
-            "grid-template-columns" => {
-                let repeated;
-                let spec = if let Some((count, tracks)) = v
-                    .strip_prefix("repeat(")
-                    .and_then(|s| s.strip_suffix(')'))
-                    .and_then(|s| s.split_once(','))
-                {
-                    let Ok(n) = count.trim().parse::<usize>() else {
-                        return;
-                    };
-                    if n > 64 || tracks.len() > 1024 {
-                        return;
-                    }
-                    repeated = format!("{} ", tracks.trim()).repeat(n);
-                    &repeated
-                } else {
-                    v
-                };
-                s.grid_template_columns = spec
-                    .split_whitespace()
-                    .take(128)
-                    .filter_map(|x| {
-                        if let Some(n) = x.strip_suffix("fr") {
-                            Some(fr(number(n)?))
-                        } else {
-                            u.len(x)
-                        }
-                    })
-                    .collect()
-            }
+            "grid-template-columns" | "grid-template-rows" => grid::template(s,k,v,u),
+            "grid-column" | "grid-row" | "grid-column-start" | "grid-column-end" | "grid-row-start" | "grid-row-end" => grid::place(s,k,v),
             _ => {
                 if let Some(key) = k.strip_prefix("margin-")
                     && let Some(value) = u.dim(v)
@@ -1071,4 +1540,54 @@ pub fn imports(sheet: &str, base: &url::Url) -> Vec<url::Url> {
         }
     }
     urls
+}
+
+pub(super) fn inline_property(
+    text: &str,
+    name: &str,
+    edit: Option<(&str, &str)>,
+) -> (String, Option<String>) {
+    let mut list = declarations(&mut Parser::new(text));
+    let name = if name.starts_with("--") {
+        name.to_owned()
+    } else {
+        name.to_ascii_lowercase()
+    };
+    let previous = list
+        .iter()
+        .rev()
+        .find(|d| d.name == name)
+        .map_or_else(String::new, |d| d.value.clone());
+    let Some((value, priority)) = edit else {
+        return (previous, None);
+    };
+    if name.is_empty()
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        || (!priority.is_empty() && !priority.eq_ignore_ascii_case("important"))
+    {
+        return (previous, None);
+    }
+    list.retain(|d| d.name != name);
+    if !value.is_empty() {
+        let rule = format!("{name}: {value}");
+        let mut parsed = declarations(&mut Parser::new(&rule));
+        if parsed.len() != 1 {
+            return (previous, None);
+        }
+        parsed[0].important = !priority.is_empty();
+        list.extend(parsed);
+    }
+    let mut output = String::new();
+    for d in list {
+        output.push_str(&d.name);
+        output.push_str(": ");
+        output.push_str(&d.value);
+        if d.important {
+            output.push_str(" !important");
+        }
+        output.push(';');
+    }
+    (previous, Some(output))
 }

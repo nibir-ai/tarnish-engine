@@ -48,7 +48,7 @@ impl Reading {
             .frame(
                 Frame::NONE
                     .inner_margin(Margin::symmetric(12, 6))
-                    .fill(Color32::from_rgb(242, 246, 247)),
+                    .fill(crate::icons::SURFACE),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -57,7 +57,7 @@ impl Reading {
                         TextEdit::singleline(&mut self.query)
                             .id_salt("find_query")
                             .char_limit(256)
-                            .desired_width(230.)
+                            .desired_width((ui.available_width() - 235.).clamp(90., 230.))
                             .hint_text("Search this page"),
                     );
                     if self.focus {
@@ -147,6 +147,7 @@ impl Reading {
         p: &Painter,
         zoom: f32,
         scroll: f32,
+        focused: bool,
     ) {
         let ctx = p.ctx();
         let origin = resp.rect.min - vec2(0., scroll * zoom);
@@ -180,7 +181,7 @@ impl Reading {
                 ctx.set_cursor_icon(CursorIcon::Text);
             }
         }
-        if !ctx.wants_keyboard_input() {
+        if focused && !ctx.wants_keyboard_input() {
             if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::A))
                 && let Some(last) = info.lines.last()
             {
@@ -240,7 +241,7 @@ impl Reading {
                 &info.lines[i],
                 a,
                 b,
-                Color32::from_rgba_unmultiplied(40, 145, 249, 92),
+                Color32::from_rgba_unmultiplied(213, 171, 86, 108),
             );
         }
     }

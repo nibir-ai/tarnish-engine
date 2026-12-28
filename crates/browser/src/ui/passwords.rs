@@ -155,9 +155,12 @@ impl Passwords {
         ui: &mut Ui,
         path: Option<PathBuf>,
         current: &Url,
+        memory: &mut crate::memory::Monitor,
+        limit: crate::memory::Limit,
     ) -> Option<Url> {
+        let mut permit = || memory.permit(limit, 160 * crate::memory::MIB, "Processing the vault");
         let Some(path) = path else {
-            ui.label("The vault is unavailable in private windows. Open Tarnish with your regular profile to use it.");
+            ui.label("The vault is unavailable in private windows. Open Tarnished with your regular profile to use it.");
             return None;
         };
         let ctx = ui.ctx().clone();
@@ -168,7 +171,7 @@ impl Passwords {
             return None;
         }
         if !self.message.is_empty() {
-            ui.colored_label(TEAL, &self.message);
+            ui.colored_label(ACCENT, &self.message);
         }
         if self.unlocked.is_none() {
             let exists = path.exists();
@@ -178,11 +181,11 @@ impl Passwords {
             } else {
                 "Create a local vault"
             });
-            ui.label("Your logins are encrypted on this computer. The vault locks after three idle minutes or when Tarnish loses focus.");
+            ui.label("Your logins are encrypted on this computer. The vault locks after three idle minutes or when Tarnished loses focus.");
             if !exists {
                 ui.colored_label(
-                    Color32::from_rgb(155, 70, 35),
-                    "Use test logins during this preview. Tarnish cannot recover a lost passphrase.",
+                    DANGER,
+                    "Use test logins during this preview. Tarnished cannot recover a lost passphrase.",
                 );
             }
             let mut submitted = secret(ui, &mut self.master, "Vault passphrase");
@@ -198,13 +201,16 @@ impl Passwords {
                         } else {
                             "Create encrypted vault"
                         })
-                        .color(WHITE),
+                        .color(BASE),
                     )
-                    .fill(TEAL),
+                    .fill(ACCENT),
                 )
                 .clicked()
                 || submitted
             {
+                if !permit() {
+                    return None;
+                }
                 if exists {
                     let pass = SecretString::from(std::mem::take(&mut *self.master));
                     self.run(&ctx, move || OpenVault::unlock(&path, pass));
@@ -245,7 +251,7 @@ impl Passwords {
                         self.mode = Mode::Edit(None);
                         self.message.clear();
                     }
-                    if ui.button("Change passphrase").clicked() {
+                    if ui.button("Change passphrase").clicked() && permit() {
                         self.mode = Mode::Change;
                         self.message.clear();
                     }
@@ -274,7 +280,7 @@ impl Passwords {
                     ui.push_id(i, |ui| {
                         ui.separator();
                         if entry.origin == here {
-                            ui.colored_label(TEAL, "Current site");
+                            ui.colored_label(ACCENT, "Current site");
                         }
                         if ui.link(&entry.origin).clicked() {
                             navigate = Url::parse(&entry.origin).ok();
@@ -290,7 +296,7 @@ impl Passwords {
                                     Ok(clip) => {
                                         self.clip = Some(clip);
                                         self.message =
-                                            "Copied. Tarnish will try to clear it in 20 seconds."
+                                            "Copied. Tarnished will try to clear it in 20 seconds."
                                                 .into();
                                         ctx.request_repaint();
                                     }
@@ -311,7 +317,7 @@ impl Passwords {
                     });
                 }
                 ui.separator();
-                ui.weak("Copy only into a verified destination. Other apps and clipboard managers may keep copies. Tarnish never sends a password to a page.");
+                ui.weak("Copy only into a verified destination. Other apps and clipboard managers may keep copies. Tarnished never sends a password to a page.");
                 if ui.button("Create encrypted backup").clicked() {
                     self.message = match vault::backup(&path) {
                         Ok(p) => format!("Saved {}", p.display()),
@@ -339,7 +345,7 @@ impl Passwords {
                     }
                 }
                 ui.horizontal(|ui| {
-                    if ui.button("Save login").clicked() {
+                    if ui.button("Save login").clicked() && permit() {
                         match db.save_login(self.draft.clone(), index) {
                             Ok(()) => write = true,
                             Err(e) => self.message = e.to_string(),
@@ -358,7 +364,7 @@ impl Passwords {
                     db.entries()[i].username,
                     db.entries()[i].origin
                 ));
-                if ui.button("Delete login").clicked() {
+                if ui.button("Delete login").clicked() && permit() {
                     db.delete(i);
                     write = true;
                 }
@@ -376,7 +382,7 @@ impl Passwords {
                     self.old.zeroize();
                     self.repeat.zeroize();
                     self.mode = Mode::List;
-                } else if ui.button("Change passphrase").clicked() {
+                } else if ui.button("Change passphrase").clicked() && permit() {
                     match vault::passphrase(&mut self.master, &mut self.repeat) {
                         Ok(new) => {
                             let old = SecretString::from(std::mem::take(&mut *self.old));

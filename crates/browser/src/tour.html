@@ -2,61 +2,62 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Inside Tarnish</title>
+<title>Inspector sample</title>
 <style>
 * { box-sizing: border-box }
-body { margin: 0; background: #f8f7f2; font-family: sans-serif; color: #142e3b; }
-main { max-width: 840px; padding: 36px 24px; margin: 0 auto; }
-header, footer { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
-header { padding-bottom: 22px; border-bottom: 1px solid #d7dcd9; }
-.brand { font-size: 23px; font-weight: bold }
-.key { color:#a34229; font-size: 13px; font-weight:bold }
-a { color: #186157; text-decoration:none; font-weight:bold; }
-h1 { font-size: 48px; margin: 42px 0 10px; line-height:1.1 }
-p { margin: 0; line-height: 1.5; color:#445967 }
-.intro { font-size: 19px; max-width: 645px }
-section { margin: 32px 0; background: #153744; color:white; padding: 30px; border-radius: 18px }
-section p {color:#d4e5e6; max-width:550px}
-h2 { font-size:25px; margin:0 0 10px }
-.interact {display:flex; align-items:center; margin-top:26px; gap:20px; flex-wrap:wrap}
-button {font-size:16px; font-weight:bold; background:#ffb486; color:#182f3b; border:none; padding:13px 20px; border-radius:9px; width:190px; text-align:center}
-#status {font-family:monospace; color:#b8deda}
-h3 { font-size:18px; margin:0 0 8px }
-.grid {display:flex; gap:28px; flex-wrap:wrap}
-article {flex:1; min-width:210px}
-footer {margin-top:32px; border-top:1px solid #d7dcd9; padding-top:20px; font-size:14px}
-@media (max-width: 560px) {
-    main { padding: 22px 15px }
-    h1 { margin-top:24px; font-size:34px }
-    section { padding:20px }
-    .grid { flex-direction:column; gap:18px }
-    article { flex-basis:auto }
+body { margin: 0; background: white; color: #302c23; font-family: sans-serif }
+main { max-width: 740px; margin: 0 auto; padding: 48px 32px }
+h1 { font-size: 32px; margin: 0 0 12px }
+p { line-height: 1.5; margin: 0 0 16px; color: #544b38 }
+nav { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 24px 0 }
+button { background: #704a14; color: white; font-weight: bold; padding: 10px 14px; width: 164px; text-align: center; border: none; border-radius: 4px; font-size: 16px }
+#reset { background: #eee9db; color: #302c23; width: 90px }
+section { padding: 20px 0 8px; border-top: 1px solid #cfc5ae; border-bottom: 1px solid #cfc5ae }
+h2 { margin: 0 0 16px; font-size: 20px }
+#output p { margin: 0 0 12px; padding: 12px 14px; background: #fff3d4; color: #643f0e }
+footer { margin-top: 24px }
+a { color: #704a14; text-decoration: underline }
+@media (max-width: 500px) {
+    main { padding: 12px 16px }
+    h1 { font-size: 26px }
+    nav { margin: 10px 0 }
+    p { font-size: 14px; margin-bottom: 8px }
 }
 </style>
 </head>
 <body>
 <main>
-<header><div class="brand">Tarnish</div><div class="key">ENGINE PREVIEW &nbsp; / &nbsp; 0.2.1</div></header>
-<h1>Inside Tarnish</h1>
-<p class="intro">This page runs on Tarnish’s Rust engine. Every line of text, box and link comes from the HTML and CSS in a single local file.</p>
+<h1>Inspector sample</h1>
+<p>Press F12 to open the inspector. Add a paragraph to see its element and console message.</p>
+<nav><button id="run">Add paragraph</button><button id="reset">Reset</button></nav>
 <section>
-<h2>Try a live DOM update</h2>
-<p>Press the button to run JavaScript. A click handler changes the text below and Tarnish lays out the page again.</p>
-<div class="interact"><button id="run">Run a click event</button><div id="status">Waiting for a click</div></div>
+<h2>Document</h2>
+<div id="output"></div>
+<p id="status">New paragraphs will appear above this line.</p>
 </section>
-<div class="grid">
-<article><h3>Inspect the page</h3><p>Press F12 to see elements, text styles and the console log from the click handler.</p></article>
-<article><h3>Try Reader View</h3><p>Open <a href="https://example.com/">Example Domain</a> or <a href="https://news.ycombinator.com/">Hacker News</a> and press F9 to reformat the page.</p></article>
-<article><h3>Browse with care</h3><p>Web scripts are off by default. Use trusted test pages and sample passwords during this preview.</p></article>
-</div>
-<footer><a href="about:home">← New tab</a><span>Ctrl + L to enter an address</span></footer>
+<footer>
+<p>Choose Latest in the inspector to find the new element. Reset removes all the paragraphs.</p>
+<a href="about:home">Return to new tab</a>
+</footer>
 </main>
 <script>
 let count = 0;
+const output = document.getElementById('output');
+const statusLine = document.getElementById('status');
 document.getElementById('run').addEventListener('click', () => {
     count++;
-    document.querySelector('#status').textContent = 'Clicks received: ' + count;
-    console.log('Click event', count);
+    const paragraph = document.createElement('p');
+    paragraph.id = 'line-' + count;
+    paragraph.textContent = 'Paragraph ' + count + ' added by JavaScript.';
+    output.appendChild(paragraph);
+    statusLine.textContent = count === 1 ? '1 paragraph added.' : count + ' paragraphs added.';
+    console.log('Added p#line-' + count);
+});
+document.getElementById('reset').addEventListener('click', () => {
+    output.replaceChildren();
+    count = 0;
+    statusLine.textContent = 'New paragraphs will appear above this line.';
+    console.log('Document reset');
 });
 </script>
 </body></html>

@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "name": "Tarnish",
+  "sources": [
+    "crates/browser/src/ui.rs",
+    "crates/browser/src/icons.rs",
+    "crates/browser/src/ui/library.rs",
+    "crates/browser/src/tour.html",
+    "README.md",
+    "docs/inspector.png"
+  ],
+  "colors": {
+    "ink": "#1e2632",
+    "muted": "#4e5a6b",
+    "accent": "#1956bb",
+    "hover": "#deeafc",
+    "selection": "#cde1ff",
+    "strip": "#e4e8ee",
+    "field": "#f2f4f7",
+    "panel": "#f8f9fb",
+    "white": "#ffffff"
+  },
+  "desktop": {
+    "unit": "egui point",
+    "proportional": { "shortcut": 13, "tab": 13.5, "body": 14, "button": 14, "address": 14.5, "heading": 20, "libraryTitle": 22, "homeTitle": 26 },
+    "monospace": ["console", "element labels"],
+    "height": { "tabStrip": 42, "toolbar": 52, "address": 34, "iconCommand": 38, "textCommand": 28, "libraryPrimary": 34 },
+    "width": { "homeMax": 480, "libraryDefault": 355, "inspectorDefault": 365 },
+    "compactBelow": { "toolbar": 705, "panels": 720 },
+    "icon": { "size": 19, "buttonSize": 31 },
+    "radius": { "command": 4, "address": 5, "menu": 5 },
+    "focusStroke": { "button": 1.6, "address": 1.7 },
+    "panelInset": 14
+  },
+  "demo": {
+    "unit": "CSS px",
+    "maxWidth": 740,
+    "padding": [48, 32],
+    "heading": 32,
+    "paragraphLineHeight": 1.5,
+    "paragraphColor": "#425166",
+    "outputBackground": "#edf4ff",
+    "outputColor": "#163c79",
+    "compact": { "maxWidth": 500, "padding": [20, 16], "heading": 26 }
+  }
+}

@@ -1,5 +1,4 @@
-//! A deliberately small subset of GET forms. Never promote a login or POST
-//! form into a search. The browser independently checks the destination.
+//! Single-field, same-origin GET searches. The browser checks the destination again.
 use crate::{Action, QueryControl, QueryForm, dom::Document};
 use scraper::Selector;
 use std::collections::HashMap;
@@ -8,12 +7,50 @@ pub fn collect(doc: &Document) -> (Vec<QueryForm>, HashMap<usize, Action>) {
     let mut forms = vec![];
     let mut targets = HashMap::new();
     for form in doc.html.select(&Selector::parse("form").unwrap()).take(32) {
-        if !doc.live(form)
-            || !form
-                .attr("method")
-                .unwrap_or("get")
-                .eq_ignore_ascii_case("get")
+        if !doc.live(form) {
+            continue;
+        }
+        if !form
+            .attr("method")
+            .unwrap_or("get")
+            .eq_ignore_ascii_case("get")
         {
+            // DuckDuckGo's HTML page uses POST even for its search bar.
+            // Bind our own GET search to those two controls. Never serialize
+            // a POST form, its action, pagination tokens or other fields.
+            if doc.url.origin().ascii_serialization() == "https://html.duckduckgo.com"
+                && doc.url.path() == "/html/"
+                && form.attr("name") == Some("x")
+                && form.attr("action") == Some("/html/")
+                && form.attr("method") == Some("post")
+                && let Some(input) = form
+                    .select(
+                        &Selector::parse("input#search_form_input_homepage[type=text][name=q]")
+                            .unwrap(),
+                    )
+                    .next()
+                && let Some(button) = form
+                    .select(&Selector::parse("input#search_button_homepage[type=submit]").unwrap())
+                    .next()
+            {
+                targets.insert(doc.id(input), Action::Search(forms.len()));
+                targets.insert(doc.id(button), Action::Submit(forms.len(), 1));
+                forms.push(QueryForm {
+                    action: doc.url.join("/html/").unwrap(),
+                    key: "q".into(),
+                    initial: input
+                        .attr("value")
+                        .unwrap_or_default()
+                        .chars()
+                        .take(256)
+                        .collect(),
+                    controls: vec![
+                        QueryControl::Field,
+                        QueryControl::Submit(String::new(), String::new()),
+                    ],
+                    max_length: 2048,
+                });
+            }
             continue;
         }
         let Some(mut action) = form
@@ -61,6 +98,38 @@ pub fn collect(doc: &Document) -> (Vec<QueryForm>, HashMap<usize, Action>) {
                 allowed = false;
                 break;
             }
+            if control.value().name() == "select" {
+                if control.attr("multiple").is_some() {
+                    allowed = false;
+                    break;
+                }
+                let options = || {
+                    control
+                        .descendent_elements()
+                        .filter(|e| e.value().name() == "option")
+                };
+                if !name.is_empty()
+                    && let Some(option) = options()
+                        .find(|o| o.attr("selected").is_some())
+                        .or_else(|| options().next())
+                    && option.attr("disabled").is_none()
+                    && !option
+                        .ancestors()
+                        .filter_map(scraper::ElementRef::wrap)
+                        .any(|a| a.value().name() == "optgroup" && a.attr("disabled").is_some())
+                {
+                    let value = option
+                        .attr("value")
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| doc.text(option).trim().to_owned());
+                    if value.len() > 1024 {
+                        allowed = false;
+                        break;
+                    }
+                    controls.push(QueryControl::Hidden(name.to_owned(), value));
+                }
+                continue;
+            }
             let ty = control
                 .attr("type")
                 .unwrap_or(if control.value().name() == "button" {
@@ -73,10 +142,18 @@ pub fn collect(doc: &Document) -> (Vec<QueryForm>, HashMap<usize, Action>) {
                 "hidden" if !name.is_empty() => {
                     controls.push(QueryControl::Hidden(name.to_owned(), value.to_owned()))
                 }
+                "checkbox" | "radio" if control.value().name() == "input" => {
+                    if !name.is_empty() && control.attr("checked").is_some() {
+                        controls.push(QueryControl::Hidden(
+                            name.to_owned(),
+                            control.attr("value").unwrap_or("on").to_owned(),
+                        ));
+                    }
+                }
                 "text" | "search"
                     if !name.is_empty()
                         && field.is_none()
-                        && control.value().name() == "input"
+                        && matches!(control.value().name(), "input" | "textarea")
                         && control.attr("readonly").is_none()
                         && !matches!(
                             control.attr("autocomplete"),
@@ -90,7 +167,16 @@ pub fn collect(doc: &Document) -> (Vec<QueryForm>, HashMap<usize, Action>) {
                         .and_then(|v| v.parse::<usize>().ok())
                         .unwrap_or(2048)
                         .min(2048);
-                    field = Some((name.to_owned(), value.to_owned(), limit));
+                    let initial = if control.value().name() == "textarea" {
+                        doc.text(control)
+                    } else {
+                        value.to_owned()
+                    };
+                    if initial.len() > 1024 {
+                        allowed = false;
+                        break;
+                    }
+                    field = Some((name.to_owned(), initial, limit));
                     controls.push(QueryControl::Field);
                     keys.push((doc.id(control), Action::Search(forms.len())));
                 }
