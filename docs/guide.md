@@ -4,6 +4,10 @@
 
 Open **Tarnished** from the Linux applications menu or run `~/.local/bin/tarnish` after installation. The [new tab](new-tab.png) focuses the address bar. Type an address, an absolute local file path or a search. As you type, up to five matches from your bookmarks and recent history appear locally. Choose a result with the arrow keys and Enter, or click it. Escape dismisses the list. Submitted searches use DuckDuckGo by default. Settings also let you choose Wikipedia, Brave Search and URLs only.
 
+The sidebar shows the host and port for web pages. Click the address or press **Ctrl+L** to edit the full URL in a floating field. The copy button appears beside the host when there is room. The four buttons below the address open bookmarks, history and downloads or change page colors.
+
+Drag the right edge of the sidebar to resize it. Press **Ctrl+B** or click the bottom-left sidebar button to switch between tab titles and icons. In a narrow window, Tarnished automatically shows icons and moves navigation above the page. Use the menu for commands that no longer fit.
+
 The new tab shows your most recent bookmarks and visits. To keep the lists without the artwork, open **Settings** and turn off **Show landscape on new tabs**. To leave the workspace blank, turn off **Show new tab shortcuts**.
 
 | Action | Control |
@@ -30,7 +34,7 @@ The new tab shows your most recent bookmarks and visits. To keep the lists witho
 | Focus page actions and activate | Tab, Shift+Tab, Enter |
 | Open a link in a new tab | Ctrl+click or middle-click |
 
-Drag a tab along the strip to reorder it. Right-click a tab to pin, duplicate or unload it. Drop a local file onto the window to open it. Normal windows share settings and site data. Optional session restore saves the primary window’s tabs, including pinned status. Additional windows and split layouts last for the current session.
+Drag a tab up or down to reorder it. Pinned tabs stay above the new tab button. Middle-click a tab to close it. Right-click a tab to pin, duplicate or unload it. Drop a local file onto the window to open it. Normal windows share settings and site data. Optional session restore saves the primary window’s tabs, including pinned status. Additional windows and split layouts last for the current session.
 
 ## Split view
 
@@ -53,7 +57,7 @@ This is an estimated budget. Shared memory can count more than once and running 
 
 ## Page colors
 
-New profiles and private windows start with each site’s original colors. Existing profiles keep their saved choice. Use the moon or sun in the toolbar to switch web pages between dark and light. In narrow windows, use the page color command in the menu. **Settings → Page colors → Original** restores author colors. The choice applies across the profile. Tarnished adjusts text, backgrounds and borders while preserving image pixels and the browser interface. Check the original view if text over a background image becomes difficult to read.
+New profiles and private windows start with each site’s original colors. Existing profiles keep their saved choice. Use the moon or sun in the sidebar to switch web pages between dark and light. In narrow windows, use the page color command in the menu. **Settings → Page colors → Original** restores author colors. The choice applies across the profile. Tarnished adjusts text, backgrounds and borders while preserving image pixels and the browser interface. Check the original view if text over a background image becomes difficult to read.
 
 ## Extensions
 

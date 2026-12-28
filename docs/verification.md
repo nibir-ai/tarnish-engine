@@ -12,14 +12,14 @@ TARNISH_REFTEST="$PWD/crates/engine/tests/ref/grid.html" \
   cargo test --locked -p tarnish-engine --test reftests -- --ignored
 ```
 
-The development build passed 99 default tests on Linux. A headless Wayland session was used to inspect the split view, settings and extensions panels. The optional local reference comparison also passed. The reference harness accepts a trusted, self-contained HTML file with a relative `<link rel="match">`. It compares the two RGBA images at 800 × 600.
+The sidebar build passed 139 default tests on Linux. A headless Wayland session with an isolated profile was used to inspect the expanded and collapsed sidebar, split view, inspector, settings and downloads. The optional local reference comparison also passed. The reference harness accepts a trusted, self-contained HTML file with a relative `<link rel="match">`. It compares the two RGBA images at 800 × 600.
 
 | Tests | Coverage |
 | --- | --- |
 | [Engine pipeline](../crates/engine/tests/pipeline.rs) | CSS, image padding, background offsets and repeats, scroll and zoom, inline baselines, line breaking, table spans, positioning, clipped paint and hit regions, control layout, event propagation, page themes, isolated extension globals and static fallbacks |
 | [Reference comparisons](../crates/engine/tests/reftests.rs) | Flex, grid, cascade, sizing and clipped absolute insets |
 | [Browser process](../crates/browser/tests/browser.rs) | IPC, redirects, origin checks, filtering, late stylesheets, extension CSS, interaction and multi-page PDF export with overwrite protection |
-| [Native UI](../crates/browser/src/ui.rs) | Split shortcuts, drag and resize, detaching, the page color button, tab actions and query submission at 125% zoom |
+| [Native UI](../crates/browser/src/ui.rs) | Vertical tabs, sidebar collapse, narrow windows, floating address selection across split panes, split shortcuts, drag and resize, detaching, page colors and query submission at 125% zoom |
 | [RAM checks](../crates/browser/src/ui/budget.rs) and [extension loader](../crates/browser/src/extensions.rs) | Process sampling, simulated budget refusals, both warning dialog choices, URL patterns, changed files and unsupported permissions |
 | [Vault](../crates/browser/src/vault.rs) and [transfers](../crates/browser/src/downloads.rs) | Synthetic logins, encrypted file round trips, damaged files, passphrase changes, checksum mismatch, filenames, pause and cancellation |
 

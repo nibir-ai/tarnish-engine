@@ -2,7 +2,7 @@
 
 Tarnished is a desktop web browser written in Rust. Keep a reference open beside your work in [split view](docs/split-view.png), switch to Reader View for long pages, and pick up where you left off from the new tab.
 
-[![Tarnished with a focused address bar, bookmarks and recent pages beneath a mountain landscape](docs/new-tab.png)](docs/new-tab.png)
+[![Tarnished with vertical tabs and a focused sidebar address field beside the new tab landscape](docs/new-tab.png)](docs/new-tab.png)
 
 ## Install on Linux
 
@@ -23,6 +23,7 @@ Open **Tarnished** from Applications. To run without installing, skip the last c
 
 | To | Use |
 | --- | --- |
+| Collapse or expand the sidebar | Ctrl+B |
 | Search or open an address | Ctrl+L, then type. Use the arrow keys to pick a local match. |
 | Open a new tab or restore a closed one | Ctrl+T or Ctrl+Shift+T |
 | Save a page or open bookmarks | Ctrl+D or Ctrl+Shift+B |
@@ -57,6 +58,8 @@ Use `--no-site-workarounds` with the desktop browser or a terminal capture to di
 
 [Engine architecture](docs/engine.md) traces a [navigation](docs/engine.md#one-navigation) from the first request to the rendered document. See also the [Chromium loading comparison](docs/research/chromium-loading.md).
 
+The native sidebar and floating address field adapt [Zen Browser desktop UI code](assets/zen/README.md) to egui. The build reads the bundled style declarations offline.
+
 The [browser](crates/browser) owns the network connection, checks each request and passes permitted bytes to the renderer over a pipe. It also manages profiles, downloads and the encrypted vault.
 
 The [renderer](crates/engine) parses HTML with html5ever, resolves styles, computes layout with Taffy, shapes text with cosmic-text and paints with tiny-skia. Boa runs a limited JavaScript and DOM environment. The renderer returns pixels and a map of interactive elements.
@@ -73,4 +76,4 @@ For rendering changes, include a minimal HTML fixture and an assertion on geomet
 
 ## License
 
-[MPL-2.0](LICENSE) · [Filter licenses](assets/filters/README.md) · [Typeface license](assets/type/OFL.txt)
+[MPL-2.0](LICENSE) · [Zen UI attribution](assets/zen/README.md) · [Filter licenses](assets/filters/README.md) · [Typeface license](assets/type/OFL.txt)

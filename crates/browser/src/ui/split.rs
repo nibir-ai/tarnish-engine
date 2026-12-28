@@ -1,3 +1,7 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
 //! A split group owns a small tree of tab indices. Tabs keep their own
 //! history, renderer, scroll offset, selection and zoom when panes move.
 use super::*;
@@ -107,7 +111,9 @@ impl Tree {
                 let mut b = rect;
                 let mut line = rect;
                 let divider = rect.min[axis] + length * fraction.clamp(bound, 1. - bound);
-                let margin = 3_f32.min(length * 0.04);
+                // zen-split-view.css uses one extra pixel between columns.
+                let gap = zen::ELEMENT_SEPARATION + f32::from(*across);
+                let margin = (gap / 2.).min(length * 0.04);
                 a.max[axis] = divider - margin;
                 b.min[axis] = divider + margin;
                 line.min[axis] = a.max[axis];
@@ -354,7 +360,9 @@ impl Browser {
         if ui.input(|i| i.pointer.any_pressed())
             && self.popup.is_none()
             && let Some(p) = pointer
-            && let Some((i, _)) = panes.iter().find(|(_, rect)| rect.contains(p))
+            && let Some((i, _)) = panes
+                .iter()
+                .find(|(_, rect)| rect.contains(p) && ui.rect_contains_pointer(*rect))
         {
             self.active = *i;
         }
@@ -363,12 +371,26 @@ impl Browser {
         for &(index, mut rect) in &panes {
             self.active = index;
             self.pane_focused = index == focused;
+            let outer = rect;
+            let radius = zen::BORDER_RADIUS;
+            if self.pane_focused {
+                // zen-browser-container.css and --zen-big-shadow
+                ui.painter().add(
+                    epaint::RectShape::filled(
+                        outer.translate(vec2(0., 3.)),
+                        radius,
+                        Color32::from_black_alpha(61),
+                    )
+                    .with_blur_width(8.),
+                );
+            }
+            ui.painter().rect_filled(outer, radius, BASE);
             if group.is_some() {
                 let bar =
                     Rect::from_min_size(rect.min, vec2(rect.width(), 26_f32.min(rect.height())));
                 let p = ui.painter().with_clip_rect(bar);
-                let fg = if self.pane_focused { BASE } else { INK };
-                p.rect_filled(bar, 0, if self.pane_focused { ACCENT } else { STRIP });
+                let fg = if self.pane_focused { ACCENT } else { MUTED };
+                p.rect_filled(outer, radius, SURFACE);
                 let handle = ui
                     .interact(bar, Id::new(("handle", index)), Sense::click_and_drag())
                     .on_hover_cursor(CursorIcon::Grab)
@@ -429,6 +451,14 @@ impl Browser {
                     ui.new_child(UiBuilder::new().id_salt(("pane", index)).max_rect(rect));
                 child.set_clip_rect(rect);
                 self.content(&mut child, rect);
+            }
+            if group.is_some() && self.pane_focused {
+                ui.painter().rect_stroke(
+                    outer,
+                    radius,
+                    Stroke::new(2_f32, ACCENT.gamma_multiply(0.72)),
+                    StrokeKind::Inside,
+                );
             }
             if self.active != index {
                 focused = self.active;

@@ -1,0 +1,50 @@
+/*
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ *
+ * Adapted from zen-browser/desktop. See README.md for source paths.
+ * Native build input. Linux, dark scheme, single toolbar.
+ */
+:root {
+  /* zen-theme.css */
+  --zen-border-radius: 7px;
+  --zen-toolbar-height: 38px;
+  --zen-toolbar-button-size: 16px;
+  --toolbarbutton-border-radius: 6px;
+  --zen-workspace-indicator-height: 44px;
+  --zen-main-browser-background: #1b1b1b;
+  --zen-themed-toolbar-bg-transparent: #171717;
+
+  /* Dark variants from the browser, browser-toolbar and theme tokens */
+  --zen-browser-toolbar-text-color: #f7f6fb;
+  --zen-browser-content-background: #202020;
+  --zen-input-border-color: #42414d;
+
+  /* prefs/zen/theme.yaml and view.yaml */
+  --zen-element-separation: 8px;
+  --zen-toolbox-max-width: 500px;
+}
+
+/* vertical-tabs.css */
+#browser {
+  --zen-min-toolbox-padding: 5px;
+}
+#navigator-toolbox[zen-sidebar-expanded="true"] {
+  --zen-toolbox-min-width: 163px;
+  --toolbarbutton-padding-inner: 10px;
+}
+:root:not([zen-sidebar-expanded="true"]) {
+  --tab-min-width: 48px;
+  --zen-toolbox-padding: 6px;
+}
+#zen-essentials {
+  --tab-min-height: 46px;
+}
+
+/* zen-omnibox.css and urlbar.tokens.json */
+#urlbar[open][zen-floating-urlbar="true"] {
+  --urlbar-container-height: 62px !important;
+  --urlbar-margin-inline: 12px !important;
+  --zen-urlbar-results-max-height: 244px;
+}

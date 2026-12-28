@@ -18,7 +18,17 @@ impl Browser {
         let size = vec2(ratio.min(1.), ratio.recip().min(1.));
         let crop = pos2((1. - size.x) * 0.89, (1. - size.y) * 0.5);
         let p = ui.painter().with_clip_rect(area.intersect(ui.clip_rect()));
-        p.image(texture.id(), area, Rect::from_min_size(crop, size), WHITE);
+        let radius = zen::BORDER_RADIUS as u8;
+        let corners = CornerRadius {
+            nw: radius,
+            ne: radius,
+            sw: 0,
+            se: 0,
+        };
+        p.add(
+            epaint::RectShape::filled(area, corners, WHITE)
+                .with_texture(texture.id(), Rect::from_min_size(crop, size)),
+        );
         if area.width() >= 350. && area.height() >= 106. && ratio >= 0.81 {
             let font = FontId::new(
                 (area.width() * 0.069).min(98.),

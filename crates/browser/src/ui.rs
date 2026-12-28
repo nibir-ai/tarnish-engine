@@ -4,6 +4,7 @@ mod home;
 mod library;
 mod local;
 mod passwords;
+mod sidebar;
 mod split;
 mod windows;
 use crate::{
@@ -85,6 +86,7 @@ struct Browser {
     console_view: bool,
     focus_bar: bool,
     suggestions: address::Suggestions,
+    sidebar: sidebar::Sidebar,
     popup: Option<PopupKind>,
     focus_menu: bool,
     message: Option<(String, f64)>,
@@ -92,9 +94,6 @@ struct Browser {
 const WHITE: Color32 = Color32::WHITE;
 fn font(s: f32) -> FontId {
     FontId::proportional(s)
-}
-fn uv() -> Rect {
-    Rect::from_min_max(Pos2::ZERO, pos2(1., 1.))
 }
 fn centered(c: Pos2, w: f32, h: f32) -> Rect {
     Rect::from_center_size(c, vec2(w, h))
@@ -174,8 +173,14 @@ fn page_error(scheme: &str, failure: &anyhow::Error, reason: &str) -> (&'static 
         )
     }
 }
-fn compact_panel(ctx: &Context) -> bool {
-    ctx.content_rect().width() < 720.
+impl Browser {
+    fn compact_panel(&self, ctx: &Context) -> bool {
+        ctx.content_rect().width() - self.sidebar.width < 660.
+    }
+}
+fn workspace_rect(mut r: Rect) -> Rect {
+    r.max.x -= zen::ELEMENT_SEPARATION;
+    r.shrink2(vec2(0., zen::ELEMENT_SEPARATION))
 }
 fn panel_frame() -> Frame {
     Frame::new()
@@ -285,8 +290,8 @@ impl Browser {
             item.fg_stroke.color = INK;
             item.bg_stroke = Stroke::new(1_f32, stroke);
         }
-        visuals.window_corner_radius = CornerRadius::same(5);
-        visuals.menu_corner_radius = CornerRadius::same(5);
+        visuals.window_corner_radius = CornerRadius::same(zen::BORDER_RADIUS as u8);
+        visuals.menu_corner_radius = CornerRadius::same(zen::BORDER_RADIUS as u8);
         ctx.set_visuals(visuals);
         ctx.style_mut(|style| {
             style.text_styles.insert(TextStyle::Body, font(14.));
@@ -330,6 +335,7 @@ impl Browser {
             console_view: false,
             focus_bar,
             suggestions: Default::default(),
+            sidebar: Default::default(),
             popup: None,
             focus_menu: false,
             message: None,
@@ -348,7 +354,7 @@ impl Browser {
     fn open(&mut self, ctx: &Context, raw: &str) {
         match loader::address_using(raw, self.profile.state.provider) {
             Ok(url) => {
-                if self.navigate(url) && compact_panel(ctx) && self.panel.is_some() {
+                if self.navigate(url) && self.compact_panel(ctx) && self.panel.is_some() {
                     self.panel(None);
                 }
                 self.popup = None;
@@ -455,6 +461,7 @@ impl Browser {
     fn toggle(&mut self, kind: PopupKind) {
         self.popup = (self.popup != Some(kind)).then_some(kind);
         self.focus_menu = false;
+        self.sidebar.popup_origin = pos2(8., 44.);
     }
     fn toggle_reader(&mut self, ctx: &Context) {
         if !self.permit(32 * crate::memory::MIB, "Changing reader view") {
@@ -604,7 +611,8 @@ impl Browser {
             self.active = (self.active + 1) % self.tabs.len();
         }
         if key(cmd, Key::L) {
-            if compact_panel(ctx) && self.panel.is_some() {
+            self.popup = None;
+            if self.compact_panel(ctx) && self.panel.is_some() {
                 self.panel(None);
             }
             self.focus_bar = true;
@@ -626,8 +634,10 @@ impl Browser {
         if key(cmd, Key::D) {
             self.bookmark(ctx);
         }
-        if key(cmd | Modifiers::SHIFT, Key::B) {
+        if key(shift, Key::B) {
             self.toggle_panel(Panel::Bookmarks);
+        } else if key(cmd, Key::B) && ctx.content_rect().width() >= 720. {
+            self.toggle_sidebar();
         }
         if key(Modifiers::NONE, Key::F9) && self.tab().page.is_some() {
             self.toggle_reader(ctx);
@@ -673,191 +683,6 @@ impl Browser {
             self.go(1);
         }
     }
-    fn strip(&mut self, ui: &mut Ui, r: Rect) {
-        let p = ui.painter().clone();
-        p.rect_filled(r, 0, STRIP);
-        let count = self.tabs.len();
-        let reserved = if self.profile.persistent() {
-            96.
-        } else {
-            let area = centered(pos2(r.right() - 48., r.center().y + 1.), 78., 24.);
-            p.rect_filled(area, 4, INK);
-            p.text(
-                area.center(),
-                Align2::CENTER_CENTER,
-                "Private",
-                font(13.),
-                BASE,
-            );
-            186.
-        };
-        let visible = (((r.width() - reserved) / 105.) as usize).max(1);
-        let start = (self.active + 1).saturating_sub(visible);
-        let width = ((r.width() - reserved) / count.min(visible) as f32).min(234.);
-        let mut x = r.left() + 8.;
-        let mut close = None;
-        let mut reorder = None;
-        for i in start..count.min(start + visible) {
-            let rect =
-                Rect::from_min_size(pos2(x, r.top() + 6.), vec2(width - 3., r.height() - 6.));
-            let c = rect.center();
-            let hit = ui.interact(rect, Id::new(("tab", i)), Sense::click_and_drag());
-            if hit.drag_started() {
-                self.dragging = Some(i);
-            }
-            hit.context_menu(|ui| self.tab_menu(ui, i));
-            if let Some(from) = self.dragging
-                && from != i
-                && self.tabs[from].pinned == self.tabs[i].pinned
-                && ui.input(|input| {
-                    input
-                        .pointer
-                        .interact_pos()
-                        .is_some_and(|p| rect.contains(p))
-                })
-            {
-                p.line_segment(
-                    [rect.left_top(), rect.left_bottom()],
-                    Stroke::new(2_f32, ACCENT),
-                );
-                if ui.input(|input| input.pointer.any_released()) {
-                    reorder = Some((from, i));
-                }
-            }
-            let selected = i == self.active;
-            if selected || hit.hovered() {
-                p.rect_filled(
-                    rect,
-                    CornerRadius {
-                        nw: 5,
-                        ne: 5,
-                        sw: 0,
-                        se: 0,
-                    },
-                    if selected { SURFACE } else { HOVER },
-                );
-            }
-            if self.group(i).is_some() {
-                p.line_segment(
-                    [
-                        rect.left_top() + vec2(7., 1.),
-                        rect.right_top() - vec2(7., -1.),
-                    ],
-                    Stroke::new(2_f32, ACCENT),
-                );
-            }
-            let tab = &self.tabs[i];
-            hit.widget_info(|| {
-                WidgetInfo::labeled(
-                    WidgetType::Button,
-                    true,
-                    format!("Select tab {}", tab.title()),
-                )
-            });
-            focus_ring(ui, &hit);
-            let badge = pos2(x + 21., c.y);
-            if tab.loading() {
-                ui.place(
-                    centered(badge, 16., 16.),
-                    Spinner::new().size(14.).color(ACCENT),
-                );
-            } else {
-                icon(
-                    &p,
-                    badge,
-                    18.,
-                    if tab.url().scheme() == "about" {
-                        Icon::Logo
-                    } else {
-                        Icon::Globe
-                    },
-                    MUTED,
-                );
-            }
-            let title = shortened(tab.title(), ((width - 76.) / 7.5) as usize);
-            p.with_clip_rect(rect.shrink2(vec2(31., 0.))).text(
-                pos2(x + 37., c.y),
-                Align2::LEFT_CENTER,
-                title,
-                font(13.5),
-                if selected { INK } else { MUTED },
-            );
-            let center = pos2(rect.right() - 18., c.y);
-            let cross = ui.interact(
-                centered(center, 23., 23.),
-                Id::new(("close", i)),
-                Sense::click(),
-            );
-            cross.widget_info(|| {
-                WidgetInfo::labeled(
-                    WidgetType::Button,
-                    true,
-                    format!(
-                        "{} {}",
-                        if tab.pinned {
-                            "Pinned tab"
-                        } else {
-                            "Close tab"
-                        },
-                        tab.title()
-                    ),
-                )
-            });
-            focus_ring(ui, &cross);
-            if tab.pinned {
-                p.circle_filled(center, 3., ACCENT);
-                if hit.middle_clicked() {
-                    close = Some(i);
-                } else if hit.clicked() || cross.clicked() {
-                    self.active = i;
-                }
-                x += width;
-                continue;
-            }
-            if cross.hovered() {
-                p.circle_filled(center, 10., HOVER);
-            }
-            icon(&p, center, 14., Icon::Close, MUTED);
-            if cross.clicked() || hit.middle_clicked() {
-                close = Some(i);
-            } else if hit.clicked() {
-                self.active = i;
-            }
-            x += width;
-        }
-        if let Some((from, to)) = reorder {
-            self.move_tab(from, to);
-            self.dragging = None;
-        }
-        if let Some(i) = close {
-            self.close(ui.ctx(), i);
-        }
-        if button(
-            ui,
-            pos2(x + 17., r.center().y + 2.),
-            Icon::Plus,
-            true,
-            "New tab   Ctrl+T",
-        ) {
-            self.create(Url::parse(HOME).unwrap());
-        }
-        if button(
-            ui,
-            pos2(x + 51., r.center().y + 2.),
-            Icon::Tabs,
-            true,
-            "All tabs   Ctrl+Shift+A",
-        ) {
-            self.toggle(PopupKind::Tabs);
-        }
-        let blank = Rect::from_min_max(pos2(x + 70., r.top()), r.right_bottom());
-        if ui
-            .interact(blank, Id::new("drag-window"), Sense::drag())
-            .drag_started()
-        {
-            ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
-        }
-    }
     fn toggle_inspector(&mut self) {
         let next = !self.inspect;
         self.panel(None);
@@ -870,166 +695,6 @@ impl Browser {
         } else {
             PageTheme::Dark
         });
-    }
-    fn toolbar(&mut self, ui: &mut Ui, r: Rect) {
-        let p = ui.painter().clone();
-        p.rect_filled(r, 0, SURFACE);
-        p.line_segment(
-            [r.left_bottom(), r.right_bottom()],
-            Stroke::new(1_f32, DIVIDER),
-        );
-        let y = r.center().y;
-        let at = |x| pos2(r.left() + x, y);
-        if button(
-            ui,
-            at(24.),
-            Icon::Back,
-            self.tab().can_go(-1),
-            "Back   Alt+Left",
-        ) {
-            self.go(-1);
-        }
-        if button(
-            ui,
-            at(59.),
-            Icon::Forward,
-            self.tab().can_go(1),
-            "Forward   Alt+Right",
-        ) {
-            self.go(1);
-        }
-        if self.tab().loading() {
-            if button(ui, at(94.), Icon::Close, true, "Stop loading") {
-                self.current().stop();
-            }
-        } else if button(ui, at(94.), Icon::Refresh, true, "Reload   Ctrl+R") {
-            self.reload();
-        }
-        if button(ui, at(129.), Icon::Home, true, "New tab page") {
-            self.open(ui.ctx(), HOME);
-            self.focus_bar = self.tab().home();
-        }
-        let bar = Rect::from_min_max(
-            at(149.) - vec2(0., 17.),
-            pos2(
-                r.right() - if r.width() >= 705. { 190. } else { 118. },
-                y + 17.,
-            ),
-        );
-        let id = Id::new("address");
-        let focus = std::mem::take(&mut self.focus_bar);
-        let active = focus || ui.memory(|m| m.has_focus(id));
-        p.rect_filled(bar, 5, BASE);
-        if active {
-            p.rect_stroke(bar, 5, Stroke::new(1.7_f32, ACCENT), StrokeKind::Inside);
-        }
-        let site = match self.tab().url().scheme() {
-            "https" if self.tab().page.is_some() => Icon::Lock,
-            "about" => Icon::Logo,
-            _ => Icon::Info,
-        };
-        if button(
-            ui,
-            pos2(bar.left() + 20., y),
-            site,
-            true,
-            "Page information",
-        ) {
-            self.toggle(PopupKind::Privacy);
-        }
-        let saved = self
-            .profile
-            .state
-            .bookmarks
-            .iter()
-            .any(|(url, _)| url == self.tab().url());
-        if button(
-            ui,
-            pos2(bar.right() - 20., y),
-            Icon::Star(saved),
-            true,
-            "Bookmark this page   Ctrl+D",
-        ) {
-            self.bookmark(ui.ctx());
-        }
-        let mut field = bar.shrink2(vec2(40., 0.));
-        if field.width() > 210. && (self.tab().zoom - 1.).abs() > 0.01 && !self.tab().home() {
-            let badge = centered(pos2(field.right() - 21., y), 45., 22.);
-            p.rect_filled(badge, 8, HOVER);
-            p.text(
-                badge.center(),
-                Align2::CENTER_CENTER,
-                format!("{:.0}%", 100. * self.tab().zoom),
-                font(12.),
-                ACCENT,
-            );
-            let reset = ui.interact(badge, Id::new("reset-zoom"), Sense::click());
-            reset.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Reset zoom"));
-            focus_ring(ui, &reset);
-            if reset.on_hover_text("Reset zoom").clicked() {
-                self.set_zoom(1.);
-            }
-            field.max.x -= 50.;
-        }
-        let hint = match self.profile.state.provider {
-            crate::profile::Provider::Off => "Enter address".to_owned(),
-            _ if field.width() < 175. => "Search or URL".to_owned(),
-            _ if field.width() < 256. => "Search or enter address".to_owned(),
-            provider => format!("Search {} or enter address", provider.name()),
-        };
-        self.address(ui, bar, field, &hint, focus);
-        let right = |d| pos2(r.right() - d, y);
-        if r.width() >= 705. {
-            let dark = self.profile.state.theme == tarnish_engine::PageTheme::Dark;
-            if button(
-                ui,
-                right(169.),
-                Icon::Theme(dark),
-                true,
-                if dark {
-                    "Use light pages"
-                } else {
-                    "Use dark pages"
-                },
-            ) {
-                self.toggle_theme();
-            }
-            if button(
-                ui,
-                right(133.),
-                Icon::Bookmarks,
-                true,
-                "Bookmarks   Ctrl+Shift+B",
-            ) {
-                self.toggle_panel(Panel::Bookmarks);
-            }
-        }
-        if button(ui, right(97.), Icon::Split, true, "Split view") {
-            self.toggle(PopupKind::Split);
-        }
-        if let Some(page) = &self.tab().page {
-            let count = page.network.blocked + page.info.hidden_by_filter;
-            if count > 0 {
-                let c = pos2(bar.left() + 29., y - 8.);
-                p.circle_filled(c, 8., ACCENT);
-                p.text(
-                    c,
-                    Align2::CENTER_CENTER,
-                    count.min(99).to_string(),
-                    font(10.),
-                    BASE,
-                );
-            }
-        }
-        if button(ui, right(61.), Icon::Download, true, "Downloads   Ctrl+J") {
-            self.toggle_panel(Panel::Downloads);
-        }
-        if self.downloads.active() {
-            p.circle_filled(right(61.) + vec2(9., -8.), 3.5, ACCENT);
-        }
-        if button(ui, right(24.), Icon::Menu, true, "Tarnished menu   F10") {
-            self.toggle(PopupKind::Menu);
-        }
     }
     fn submit_query(&mut self, ctx: &Context, index: usize, button: Option<usize>) {
         let tab = self.current();
@@ -1307,7 +972,20 @@ impl Browser {
                 r.min + vec2(0., (page.view.scroll as f32 - scroll) * zoom),
                 vec2(page.view.width as f32, page.view.height as f32) * zoom,
             );
-            p.image(page.texture.id(), displayed, uv(), WHITE);
+            let visible = displayed.intersect(r);
+            if visible.is_positive() {
+                let crop = Rect::from_min_max(
+                    pos2(0., (visible.top() - displayed.top()) / displayed.height()),
+                    pos2(
+                        visible.width() / displayed.width(),
+                        (visible.bottom() - displayed.top()) / displayed.height(),
+                    ),
+                );
+                p.add(
+                    epaint::RectShape::filled(visible, zen::BORDER_RADIUS, WHITE)
+                        .with_texture(page.texture.id(), crop),
+                );
+            }
             tab.reading
                 .interact(&page.info, &response, &p, zoom, scroll, pane_focused);
             if max > 0. {
@@ -1533,8 +1211,9 @@ impl Browser {
         Some(view)
     }
     fn inspector(&mut self, ctx: &Context) {
+        let compact = self.compact_panel(ctx);
         let content = |ui: &mut Ui| {
-            let short = compact_panel(ctx) || ui.available_height() < 390.;
+            let short = compact || ui.available_height() < 390.;
             let latest = self.tab().page.as_ref().and_then(|page| {
                 (self.tab().url().as_str() == TOUR)
                     .then(|| {
@@ -1649,7 +1328,7 @@ impl Browser {
                     }
                 });
         };
-        if compact_panel(ctx) {
+        if compact {
             let limit = (ctx.available_rect().height() * 0.55).max(100.);
             TopBottomPanel::bottom("inspector-bottom")
                 .resizable(true)
@@ -1660,7 +1339,7 @@ impl Browser {
         } else {
             SidePanel::right("inspector")
                 .default_width(365.)
-                .width_range(270.0..=(ctx.content_rect().width() - 340.).min(600.))
+                .width_range(270.0..=(ctx.available_rect().width() - 340.).min(600.))
                 .frame(panel_frame())
                 .show(ctx, content);
         }
@@ -1668,15 +1347,10 @@ impl Browser {
     fn menu(&mut self, ctx: &Context) {
         let Some(kind) = self.popup else { return };
         let screen = ctx.content_rect();
-        let x = if kind == PopupKind::Privacy {
-            screen.left() + 145.
-        } else {
-            screen.right() - 290.
-        };
         let region = Area::new(Id::new(("menu", kind as u8)))
             .default_height(screen.height() - 100.)
             .order(Order::Foreground)
-            .fixed_pos(pos2(x, 88.))
+            .fixed_pos(self.sidebar.popup_origin)
             .show(ctx, |ui| {
                 egui_frame(ui, |ui| {
                     ui.set_width(254.);
@@ -1723,6 +1397,10 @@ impl Browser {
                                     self.private_window(ctx);
                                 }
                                 ui.separator();
+                                if item(ui, "New tab page", "") {
+                                    self.open(ctx, HOME);
+                                    self.focus_bar = self.tab().home();
+                                }
                                 if item(ui, "Open file", "Ctrl+O") {
                                     self.panel(Some(Panel::Files));
                                 }
@@ -1766,19 +1444,15 @@ impl Browser {
                                         }
                                     });
                                 });
-                                if screen.width() < 705.
-                                    && item(
-                                        ui,
-                                        if self.profile.state.theme
-                                            == tarnish_engine::PageTheme::Dark
-                                        {
-                                            "Use light pages"
-                                        } else {
-                                            "Use dark pages"
-                                        },
-                                        "",
-                                    )
-                                {
+                                if item(
+                                    ui,
+                                    if self.profile.state.theme == tarnish_engine::PageTheme::Dark {
+                                        "Use light pages"
+                                    } else {
+                                        "Use dark pages"
+                                    },
+                                    "",
+                                ) {
                                     self.toggle_theme();
                                     self.popup = None;
                                 }
@@ -1842,9 +1516,11 @@ impl Browser {
             });
         if ctx.input(|i| {
             i.pointer.any_pressed()
-                && i.pointer
-                    .interact_pos()
-                    .is_some_and(|p| p.y > 94. && !region.response.rect.contains(p))
+                && i.pointer.interact_pos().is_some_and(|p| {
+                    !region.response.rect.contains(p)
+                        && !centered(self.sidebar.popup_origin + vec2(16., -19.), 32., 38.)
+                            .contains(p)
+                })
         }) {
             self.popup = None;
         }
@@ -1853,7 +1529,7 @@ impl Browser {
 fn egui_frame(ui: &mut Ui, f: impl FnOnce(&mut Ui)) {
     Frame::popup(ui.style())
         .fill(SURFACE)
-        .corner_radius(5)
+        .corner_radius(zen::BORDER_RADIUS)
         .inner_margin(12)
         .show(ui, f);
 }
@@ -1861,13 +1537,20 @@ impl Browser {
     fn draw(&mut self, ctx: &Context) {
         #[cfg(feature = "capture-ui")]
         if ctx.cumulative_pass_nr() == 0 && std::env::var("TARNISH_CAPTURE").is_ok() {
-            self.panel(match std::env::var("TARNISH_PANEL").as_deref() {
+            let capture = std::env::var("TARNISH_PANEL");
+            self.panel(match capture.as_deref() {
                 Ok("downloads") => Some(Panel::Downloads),
                 Ok("protection") => Some(Panel::Protection),
                 Ok("settings") => Some(Panel::Settings),
                 Ok("extensions") => Some(Panel::Extensions),
                 _ => None,
             });
+            if capture.as_deref() == Ok("inspector") {
+                self.toggle_inspector();
+            }
+            if capture.as_deref() == Ok("rail") {
+                self.toggle_sidebar();
+            }
         }
         #[cfg(feature = "capture-ui")]
         if ctx.cumulative_pass_nr() == 0
@@ -1894,17 +1577,7 @@ impl Browser {
                 self.open_file(&path, ctx);
             }
         }
-        TopBottomPanel::top("navigation")
-            .exact_height(94.)
-            .frame(Frame::NONE)
-            .show(ctx, |ui| {
-                let mut r = ui.max_rect();
-                r.max.y = r.top() + 42.;
-                self.strip(ui, r);
-                r.min.y = r.max.y;
-                r.max.y += 52.;
-                self.toolbar(ui, r);
-            });
+        self.navigation(ctx);
         let tab = self.current();
         if let Some(page) = &tab.page
             && let Some(scroll) = tab.reading.find_bar(ctx, &page.info)
@@ -1912,15 +1585,18 @@ impl Browser {
             tab.scroll(scroll);
         }
         self.script_fallback(ctx);
-        let covered = self.panel.is_some() && compact_panel(ctx);
+        let covered = self.panel.is_some() && self.compact_panel(ctx);
         self.library(ctx);
         if self.inspect {
             self.inspector(ctx);
         }
+        if covered && !ctx.input(|i| i.pointer.primary_down()) {
+            self.dragging = None;
+        }
         if !covered {
             CentralPanel::default()
-                .frame(Frame::NONE.fill(BASE))
-                .show(ctx, |ui| self.workspace(ui, ui.max_rect()));
+                .frame(Frame::NONE.fill(STRIP))
+                .show(ctx, |ui| self.workspace(ui, workspace_rect(ui.max_rect())));
         }
         self.menu(ctx);
         self.memory_popup(ctx);
@@ -2048,13 +1724,13 @@ mod tests {
         };
         let _ = ctx.run(input, |ctx| {
             app.shortcuts(ctx);
+            app.navigation(ctx);
             CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
-                app.strip(ui, Rect::from_min_size(Pos2::ZERO, vec2(900., 42.)));
-                app.toolbar(ui, Rect::from_min_size(pos2(0., 42.), vec2(900., 52.)));
+                let r = workspace_rect(ui.max_rect());
                 if app.tab().home() {
-                    app.home(ui, Rect::from_min_max(pos2(0., 94.), pos2(900., 700.)));
+                    app.home(ui, r);
                 } else if app.tab().page.is_some() {
-                    app.document_ui(ui, Rect::from_min_max(pos2(0., 94.), pos2(900., 700.)));
+                    app.document_ui(ui, r);
                 }
             });
             app.menu(ctx);
@@ -2085,7 +1761,7 @@ mod tests {
         let mut document =
             tarnish_engine::Engine::parse(origin, "<ytd-app><div id=search-input></div></ytd-app>");
         document.load(Default::default(), false);
-        let view = View::new(900, 606);
+        let view = View::new(644, 684);
         let info = document.layout(view);
         let [x, y, w, h] = info
             .regions
@@ -2106,7 +1782,7 @@ mod tests {
             network: Default::default(),
         });
         input(&ctx, &mut app, vec![]);
-        click(&ctx, &mut app, pos2(x + w / 2., 94. + y + h / 2.));
+        click(&ctx, &mut app, pos2(248. + x + w / 2., 8. + y + h / 2.));
         input(&ctx, &mut app, vec![]);
         input(&ctx, &mut app, vec![Event::Text("new topic".into())]);
         input(&ctx, &mut app, vec![key(Key::Enter, Modifiers::NONE)]);
@@ -2132,7 +1808,7 @@ mod tests {
             </form></center>"#,
         );
         document.load(Default::default(), false);
-        let view = View::new(720, 485);
+        let view = View::new(515, 547);
         let info = std::sync::Arc::new(
             serde_json::from_value::<tarnish_engine::PageInfo>(
                 serde_json::to_value(document.layout(view)).unwrap(),
@@ -2146,7 +1822,7 @@ mod tests {
                 .find(|region| region.action == action)
                 .unwrap()
                 .rect;
-            pos2((x + w / 2.) * 1.25, 94. + (y + h / 2.) * 1.25)
+            pos2(248. + (x + w / 2.) * 1.25, 8. + (y + h / 2.) * 1.25)
         };
         for (button, expected) in [
             (None, "first=Search"),
@@ -2288,12 +1964,13 @@ mod tests {
         assert!(app.tab().home());
         assert_eq!(app.tabs.len(), 2);
         input(&ctx, &mut app, vec![]);
-        click(&ctx, &mut app, pos2(125., 24.));
+        click(&ctx, &mut app, pos2(125., 245.));
         assert_eq!(app.tab().url().as_str(), TOUR);
-        click(&ctx, &mut app, pos2(24., 68.));
+        input(&ctx, &mut app, vec![]);
+        click(&ctx, &mut app, pos2(24., 24.));
         assert!(app.tab().home());
         input(&ctx, &mut app, vec![]);
-        click(&ctx, &mut app, pos2(240., 481.));
+        click(&ctx, &mut app, pos2(35., 117.));
         assert!(app.panel == Some(Panel::Bookmarks));
     }
     #[test]
@@ -2320,16 +1997,32 @@ mod tests {
             split::Tree::Pair { across: false, .. }
         ));
         assert_eq!(app.profile.state.theme, tarnish_engine::PageTheme::Original);
-        click(&ctx, &mut app, pos2(731., 68.));
+        click(&ctx, &mut app, pos2(210., 117.));
         assert_eq!(app.profile.state.theme, tarnish_engine::PageTheme::Dark);
         input(&ctx, &mut app, vec![]);
-        click(&ctx, &mut app, pos2(731., 68.));
+        click(&ctx, &mut app, pos2(210., 117.));
         assert_eq!(app.profile.state.theme, tarnish_engine::PageTheme::Light);
         input(&ctx, &mut app, vec![key(Key::N, Modifiers::COMMAND)]);
         assert_eq!(app.spawn_window.as_ref().unwrap().as_str(), HOME);
     }
     #[test]
-    fn drag_tab_into_page_resize_and_detach() {
+    fn sidebar_host_opens_the_complete_editable_address() {
+        let ctx = Context::default();
+        let url = Url::parse("https://example.org:8443/first/page?tab=2").unwrap();
+        let mut app = Browser::new(&ctx, Loader::new().unwrap(), url.clone(), false);
+        input(&ctx, &mut app, vec![]);
+        click(&ctx, &mut app, pos2(110., 65.));
+        input(&ctx, &mut app, vec![]);
+        assert_eq!(app.tab().edit, url.as_str());
+        input(&ctx, &mut app, vec![Event::Text(TOUR.into())]);
+        assert_eq!(app.tab().edit, TOUR);
+        input(&ctx, &mut app, vec![key(Key::Escape, Modifiers::NONE)]);
+        assert_eq!(app.tab().edit, url.as_str());
+        assert_eq!(app.tab().url(), &url);
+    }
+
+    #[test]
+    fn sidebar_commands_and_rail_share_tabs_and_address_input() {
         let ctx = Context::default();
         let mut app = Browser::new(
             &ctx,
@@ -2337,8 +2030,134 @@ mod tests {
             Url::parse(HOME).unwrap(),
             false,
         );
-        app.create(Url::parse(HOME).unwrap());
-        let frame = |app: &mut Browser, pos: Pos2, pressed: Option<bool>| {
+        input(&ctx, &mut app, vec![]);
+        assert_eq!(app.sidebar.width, 248.);
+        for (x, panel) in [
+            (35., Panel::Bookmarks),
+            (94., Panel::History),
+            (154., Panel::Downloads),
+        ] {
+            click(&ctx, &mut app, pos2(x, 117.));
+            assert_eq!(app.panel, Some(panel));
+        }
+        click(&ctx, &mut app, pos2(224., 676.));
+        assert_eq!(app.panel, Some(Panel::Settings));
+        click(&ctx, &mut app, pos2(190., 676.));
+        assert!(app.inspect && app.panel.is_none());
+        click(&ctx, &mut app, pos2(24., 676.));
+        input(&ctx, &mut app, vec![]);
+        assert_eq!(app.sidebar.width, 60.);
+        click(&ctx, &mut app, pos2(30., 68.));
+        assert_eq!(app.tabs.len(), 2);
+        input(&ctx, &mut app, vec![]);
+        input(&ctx, &mut app, vec![Event::Text("about:".into())]);
+        input(&ctx, &mut app, vec![Event::Text("tarnish".into())]);
+        input(&ctx, &mut app, vec![key(Key::Enter, Modifiers::NONE)]);
+        assert_eq!(app.tab().url().as_str(), TOUR);
+        input(&ctx, &mut app, vec![key(Key::B, Modifiers::COMMAND)]);
+        assert_eq!(app.sidebar.width, 248.);
+        assert_eq!(app.active, 1);
+        input(&ctx, &mut app, vec![]);
+        click(&ctx, &mut app, pos2(223., 289.));
+        assert_eq!(app.tabs.len(), 1);
+        assert!(app.tab().home());
+    }
+
+    #[test]
+    fn floating_match_click_targets_the_original_split_pane() {
+        let ctx = Context::default();
+        let mut app = Browser::new(
+            &ctx,
+            Loader::new().unwrap(),
+            Url::parse(HOME).unwrap(),
+            false,
+        );
+        app.profile
+            .state
+            .bookmarks
+            .push((Url::parse(HOME).unwrap(), "Sample".into()));
+        app.split_link(&ctx, Url::parse(HOME).unwrap());
+        let mut frame = |events| {
+            let _ = ctx.run(
+                RawInput {
+                    events,
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900., 700.))),
+                    ..Default::default()
+                },
+                |ctx| {
+                    app.shortcuts(ctx);
+                    app.navigation(ctx);
+                    CentralPanel::default().frame(Frame::NONE).show(ctx, |ui| {
+                        app.workspace(ui, workspace_rect(ui.max_rect()));
+                    });
+                },
+            );
+        };
+        frame(vec![]);
+        frame(vec![Event::Text("sam".into())]);
+        for _ in 0..4 {
+            frame(vec![]);
+        }
+        // The suggestion is over the left pane. Clicking it must navigate
+        // the focused right pane without passing the press to the page.
+        let pos = pos2(355., 280.);
+        for pressed in [true, false] {
+            frame(vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ]);
+        }
+        assert_eq!(app.active, 1);
+        assert!(!app.tabs[0].can_go(-1));
+        assert!(app.tab().can_go(-1));
+        assert!(app.tab().edit.is_empty());
+    }
+
+    #[test]
+    fn narrow_window_keeps_navigation_above_full_width_library() {
+        let ctx = Context::default();
+        let mut app = Browser::new(
+            &ctx,
+            Loader::new().unwrap(),
+            Url::parse(HOME).unwrap(),
+            false,
+        );
+        app.panel(Some(Panel::Settings));
+        for width in [480., 720., 900., 1240.] {
+            let _ = ctx.run(
+                RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 380.))),
+                    ..Default::default()
+                },
+                |ctx| {
+                    app.navigation(ctx);
+                    assert_eq!(app.sidebar.width, if width < 720. { 60. } else { 248. });
+                    let r = ctx.available_rect();
+                    assert_eq!(r.left(), app.sidebar.width);
+                    assert_eq!(r.top(), if width < 720. { 46. } else { 0. });
+                    app.library(ctx);
+                    if app.compact_panel(ctx) {
+                        assert!(ctx.available_rect().width() <= 1.);
+                    } else {
+                        assert!(ctx.available_rect().width() >= 340.);
+                    }
+                },
+            );
+        }
+    }
+
+    fn drag(ctx: &Context, app: &mut Browser, start: Pos2, end: Pos2) {
+        for (pos, pressed) in [
+            (start, None),
+            (start, Some(true)),
+            (end, None),
+            (end, Some(false)),
+        ] {
             let mut events = vec![Event::PointerMoved(pos)];
             if let Some(pressed) = pressed {
                 events.push(Event::PointerButton {
@@ -2356,27 +2175,53 @@ mod tests {
                 },
                 |ctx| app.draw(ctx),
             );
-        };
-        let start = pos2(110., 25.);
-        let end = pos2(65., 365.);
-        frame(&mut app, start, None);
-        frame(&mut app, start, Some(true));
-        frame(&mut app, end, None);
-        frame(&mut app, end, Some(false));
+        }
+    }
+
+    #[test]
+    fn vertical_drag_reorders_only_within_the_pinned_boundary() {
+        let ctx = Context::default();
+        let mut app = Browser::new(
+            &ctx,
+            Loader::new().unwrap(),
+            Url::parse(HOME).unwrap(),
+            false,
+        );
+        app.pin(0);
+        app.create(Url::parse(HOME).unwrap());
+        app.create(Url::parse(HOME).unwrap());
+        app.tabs[2].edit = "draft".into();
+        drag(&ctx, &mut app, pos2(110., 355.), pos2(110., 314.));
+        assert_eq!(app.active, 1);
+        assert_eq!(app.tab().edit, "draft");
+        drag(&ctx, &mut app, pos2(110., 314.), pos2(110., 207.));
+        assert!(app.tabs[0].pinned);
+        assert_eq!(app.active, 1);
+        assert!(app.dragging.is_none());
+        drag(&ctx, &mut app, pos2(248., 410.), pos2(310., 410.));
+        assert_eq!(app.sidebar.width, 310.);
+        assert_eq!(app.tab().edit, "draft");
+    }
+
+    #[test]
+    fn drag_tab_into_page_resize_and_detach() {
+        let ctx = Context::default();
+        let mut app = Browser::new(
+            &ctx,
+            Loader::new().unwrap(),
+            Url::parse(HOME).unwrap(),
+            false,
+        );
+        app.create(Url::parse(HOME).unwrap());
+        drag(&ctx, &mut app, pos2(110., 245.), pos2(295., 365.));
         assert_eq!(app.splits.len(), 1);
         assert_eq!(app.splits[0].members(), [0, 1]);
-        let bar = pos2(450., 400.);
-        frame(&mut app, bar, None);
-        frame(&mut app, bar, Some(true));
-        frame(&mut app, pos2(360., 400.), None);
-        frame(&mut app, pos2(360., 400.), Some(false));
+        drag(&ctx, &mut app, pos2(570., 400.), pos2(506., 400.));
         assert!(
             matches!(app.splits[0],split::Tree::Pair{fraction,..} if (fraction-0.4).abs()<0.01)
         );
-        let detach = pos2(885., 107.);
-        frame(&mut app, detach, None);
-        frame(&mut app, detach, Some(true));
-        frame(&mut app, detach, Some(false));
+        let detach = pos2(877., 21.);
+        drag(&ctx, &mut app, detach, detach);
         assert!(app.splits.is_empty());
         assert_eq!(app.tabs.len(), 2);
         assert_eq!(app.active, 1);

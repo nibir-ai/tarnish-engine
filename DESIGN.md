@@ -1,27 +1,19 @@
-# Tarnish design
+# Tarnished desktop
 
-The document gets the main workspace. A white active tab meets the white toolbar, and a single address field takes focus on a new tab. The centered list below it offers **Open local file**, **Run engine demo** and **Bookmarks**. Shortcuts align right and disappear when the label needs the space.
+The [sidebar](crates/browser/src/ui/sidebar.rs) puts navigation, the address field, shortcuts and tabs on the left. The document uses the full height of the window. The [new tab](docs/new-tab.png) keeps the existing landscape, wordmark, bookmarks and history. Both the artwork and shortcuts can be disabled in Settings.
 
 ## Browser controls
 
-Dimensions are egui points. [Navigation and inspection](crates/browser/src/ui.rs) use a 42-point tab strip and a 52-point toolbar. The 34-point address field turns white on focus and gains a 1.7-point blue outline. [Toolbar buttons](crates/browser/src/icons.rs) place a 19-point icon in a 31-point square with a tooltip and a 1.6-point keyboard focus ring.
+Dimensions are egui points. The sidebar opens at 248 and can be resized from 208 to 500 while leaving at least 380 for the rest of the window. Ctrl+B collapses it to a 60-point column and places navigation above the page. Windows narrower than 720 use this layout automatically.
 
-| Color | Value | Use |
-| --- | --- | --- |
-| Ink | `#1e2632` | Labels and enabled icons |
-| Muted | `#4e5a6b` | Shortcuts, hints and secondary text |
-| Accent | `#1956bb` | Focus, primary actions and the latest demo node |
-| Hover | `#deeafc` | Hovered commands and the latest node background |
-| Selection | `#cde1ff` | Selected text |
-| Strip | `#e4e8ee` | Tab strip, borders and inactive buttons |
-| Field | `#f2f4f7` | Unfocused address field |
-| Panel | `#f8f9fb` | Inspector and library |
-| White | `#ffffff` | Toolbar, active tab and workspace |
+* The 38-point navigation row holds back, forward, reload or stop, home, split and menu. Buttons have tooltips and a visible keyboard focus ring.
+* The [address field](crates/browser/src/ui/address.rs) shows the host and port of an unedited web address in the expanded sidebar. Focusing a web address selects the full URL. Typing in a new tab moves the editor to a floating field above up to five local matches.
+* Four shortcut tiles open bookmarks, history, downloads and page colors. The footer contains sidebar, file, inspector and settings controls.
+* Pinned tabs sit above the new tab button. The selected tab has a lighter background. A gold mark identifies members of a [split view](docs/split-view.png), and the focused pane has a gold outline.
+* Library panels use the remaining workspace width. When less than 660 points remain, the library fills that space and the inspector docks below the document.
 
-Proportional type runs from 13 for shortcuts to 14 for commands, 14.5 for addresses and 20 for headings. [Library panels](crates/browser/src/ui/library.rs) use a 22-point title, 14-point inset and full-width blue actions. Below 720 points, the library fills the workspace and the inspector docks below the document.
+## Styling and assets
 
-## Engine demo and README
+The [Zen source notes](assets/zen/README.md) map the native port to its upstream files. [chrome.css](assets/zen/chrome.css) supplies sizing and dark theme values to the build. [icons.rs](crates/browser/src/icons.rs) draws the controls and defines the gold accent. The sidebar tint uses this accent independently of the page color setting. See [artwork](docs/artwork.md) for the landscape, launcher icon and typeface.
 
-The [local demo](crates/browser/src/tour.html) centers a 740 CSS pixel column with a 32px heading and 1.5 line spacing for paragraphs. At 500px or narrower the heading drops to 26px and side padding halves to 16px.
-
-**Add paragraph** inserts a pale blue row. The inspector shows the console event above the element list and highlights the newest paragraph. Both use monospace. The [README](README.md) places a [capture of this state](docs/inspector.png) between the pre-alpha limits and the steps to reproduce it.
+The [offline sample](crates/browser/src/tour.html) and [inspector](docs/inspector.png) exercise the same document and console tools used on web pages.

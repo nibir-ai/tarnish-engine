@@ -144,8 +144,8 @@ impl Browser {
     }
     pub(super) fn library(&mut self, ctx: &Context) {
         let Some(panel) = self.panel else { return };
-        let width = ctx.content_rect().width();
-        let container = if compact_panel(ctx) {
+        let width = ctx.available_rect().width();
+        let container = if self.compact_panel(ctx) {
             SidePanel::right("library-full")
                 .exact_width(width)
                 .resizable(false)

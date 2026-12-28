@@ -1,15 +1,24 @@
+pub mod zen {
+    use eframe::egui::Color32;
+    include!(concat!(env!("OUT_DIR"), "/chrome.rs"));
+}
 use eframe::egui::*;
-pub const INK: Color32 = Color32::from_rgb(241, 235, 218);
+pub const INK: Color32 = zen::BROWSER_TOOLBAR_TEXT_COLOR;
 pub const ACCENT: Color32 = Color32::from_rgb(228, 192, 122);
-pub const HOVER: Color32 = Color32::from_rgb(62, 56, 44);
-pub const SURFACE: Color32 = Color32::from_rgb(36, 36, 33);
-pub const BASE: Color32 = Color32::from_rgb(21, 22, 20);
-pub const MUTED: Color32 = Color32::from_rgb(187, 182, 166);
-pub const STRIP: Color32 = Color32::from_rgb(26, 27, 25);
-pub const DIVIDER: Color32 = Color32::from_rgb(77, 74, 64);
+pub const HOVER: Color32 = Color32::from_rgb(59, 58, 57);
+pub const SURFACE: Color32 = zen::BROWSER_CONTENT_BACKGROUND;
+pub const BASE: Color32 = zen::THEMED_TOOLBAR_BG_TRANSPARENT;
+pub const MUTED: Color32 = Color32::from_rgb(188, 186, 183);
+pub const STRIP: Color32 = zen::MAIN_BROWSER_BACKGROUND;
+pub const DIVIDER: Color32 = zen::INPUT_BORDER_COLOR;
 pub const DANGER: Color32 = Color32::from_rgb(255, 165, 135);
 #[derive(Copy, Clone)]
 pub enum Icon {
+    Sidebar,
+    Search,
+    Copy,
+    Settings,
+    Inspector,
     Tabs,
     Split,
     Detach,
@@ -39,6 +48,40 @@ pub fn icon(p: &Painter, c: Pos2, size: f32, which: Icon, color: Color32) {
         p.line(coords.iter().map(|&(x, y)| pt(x, y)).collect(), stroke);
     };
     match which {
+        Icon::Sidebar => {
+            p.rect_stroke(
+                Rect::from_min_max(pt(2., 3.), pt(22., 21.)),
+                3,
+                stroke,
+                StrokeKind::Inside,
+            );
+            line(&[(9., 4.), (9., 20.)]);
+        }
+        Icon::Copy => {
+            p.rect_stroke(
+                Rect::from_min_max(pt(8., 8.), pt(21., 21.)),
+                2,
+                stroke,
+                StrokeKind::Inside,
+            );
+            line(&[(4., 16.), (3., 16.), (3., 3.), (16., 3.), (16., 5.)]);
+        }
+        Icon::Search => {
+            p.circle_stroke(pt(10., 10.), 7. * sc, stroke);
+            line(&[(15., 15.), (21., 21.)]);
+        }
+        Icon::Settings => {
+            for (x, y) in [(8., 6.), (16., 12.), (10., 18.)] {
+                line(&[(2., y), (x - 2., y)]);
+                p.circle_stroke(pt(x, y), 2. * sc, stroke);
+                line(&[(x + 2., y), (22., y)]);
+            }
+        }
+        Icon::Inspector => {
+            line(&[(8., 5.), (2., 12.), (8., 19.)]);
+            line(&[(16., 5.), (22., 12.), (16., 19.)]);
+            line(&[(14., 3.), (10., 21.)]);
+        }
         Icon::Detach => {
             line(&[(10., 4.), (3., 4.), (3., 21.), (20., 21.), (20., 14.)]);
             line(&[(13., 3.), (21., 3.), (21., 11.)]);
@@ -238,7 +281,8 @@ pub fn button(ui: &mut Ui, c: Pos2, kind: Icon, enabled: bool, tip: &str) -> boo
     );
     response.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, tip));
     if enabled && response.hovered() {
-        ui.painter().rect_filled(rect, 4, HOVER);
+        ui.painter()
+            .rect_filled(rect, zen::TOOLBARBUTTON_BORDER_RADIUS, HOVER);
     }
     let color = if !enabled {
         Color32::from_gray(121)
@@ -247,7 +291,7 @@ pub fn button(ui: &mut Ui, c: Pos2, kind: Icon, enabled: bool, tip: &str) -> boo
     } else {
         INK
     };
-    icon(ui.painter(), c, 19., kind, color);
+    icon(ui.painter(), c, zen::TOOLBAR_BUTTON_SIZE + 2., kind, color);
     focus_ring(ui, &response);
     enabled
         && response
