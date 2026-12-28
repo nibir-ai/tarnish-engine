@@ -67,6 +67,7 @@ pub struct QueryForm {
 }
 #[derive(Serialize, Deserialize, Debug, Default)]
 pub struct PageInfo {
+    pub site_workarounds: bool,
     pub searches: Vec<QueryForm>,
     pub lines: Vec<TextLine>,
     pub pending: Vec<Request>,
@@ -84,6 +85,21 @@ pub struct PageInfo {
     pub elements: Vec<Element>,
     pub console: Vec<String>,
 }
+/// Per-document decisions made before parsing or substituting any markup.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct ParseOptions {
+    pub scripts: bool,
+    pub site_workarounds: bool,
+}
+impl Default for ParseOptions {
+    fn default() -> Self {
+        Self {
+            scripts: false,
+            site_workarounds: true,
+        }
+    }
+}
+
 impl PageInfo {
     pub fn hit(&self, x: f32, y: f32) -> Option<&Action> {
         self.regions
@@ -177,13 +193,31 @@ impl Engine {
         Self::parse_with_scripts(url, html, false)
     }
     pub fn parse_with_scripts(url: Url, html: &str, scripts: bool) -> Self {
-        let doodles_slide = (!scripts
+        Self::parse_with_options(
+            url,
+            html,
+            ParseOptions {
+                scripts,
+                ..Default::default()
+            },
+        )
+    }
+    pub fn parse_with_options(url: Url, html: &str, options: ParseOptions) -> Self {
+        let ParseOptions {
+            scripts,
+            site_workarounds,
+        } = options;
+        let doodles_slide = (site_workarounds
+            && !scripts
             && url.origin().ascii_serialization() == "https://doodles.google"
             && url.path() == "/")
             .then_some(0);
-        let mut document = dom::Document::new(url, html, scripts);
-        if !scripts && let Some(view) = youtube::basic(&document) {
-            document = dom::Document::new(document.url, &view, false);
+        let mut document = dom::Document::new(url, html, options);
+        if site_workarounds
+            && !scripts
+            && let Some(view) = youtube::basic(&document)
+        {
+            document = dom::Document::new(document.url, &view, options);
         }
         let doodles_count = if doodles_slide.is_some() {
             document
@@ -426,7 +460,8 @@ impl Engine {
         let doc = self.doc.clone();
         // In a repository view the logged-out marketing drawer depends on
         // JavaScript to close. Keep the repository navigation in normal flow.
-        if doc.url.host_str() == Some("github.com")
+        if doc.site_workarounds
+            && doc.url.host_str() == Some("github.com")
             && doc
                 .html
                 .select(&Selector::parse("#repos-split-pane-content").unwrap())
@@ -435,7 +470,10 @@ impl Engine {
         {
             self.styles.extend(include_str!("github.css"), true);
         }
-        if doc.url.host_str() == Some("www.wikipedia.org") && doc.url.path() == "/" {
+        if doc.site_workarounds
+            && doc.url.host_str() == Some("www.wikipedia.org")
+            && doc.url.path() == "/"
+        {
             self.styles.extend("#search-form button[type=submit]{min-width:100px!important; padding:4px!important} #search-form .svg-search-icon{display:block!important;width:auto!important;height:auto!important;background:none!important;font-style:normal} #search-form #searchInput {min-width:0!important}", true);
         }
         let mut budget = 64;

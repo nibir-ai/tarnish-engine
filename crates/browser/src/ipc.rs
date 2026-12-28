@@ -10,7 +10,7 @@ use std::{
     thread,
     time::Duration,
 };
-use tarnish_engine::{DataRequest, Engine, PageInfo, PageSeed, Resources, View};
+use tarnish_engine::{DataRequest, Engine, PageInfo, PageSeed, ParseOptions, Resources, View};
 use url::Url;
 
 fn write_bytes(w: &mut impl Write, b: &[u8]) -> Result<()> {
@@ -150,10 +150,11 @@ pub fn renderer() -> Result<()> {
     restrict_renderer()?;
     let mut input = io::stdin().lock();
     let mut out = io::stdout().lock();
-    let (url, scripts): (Url, bool) = recv(&mut input)?;
+    let (url, options): (Url, ParseOptions) = recv(&mut input)?;
+    let scripts = options.scripts;
     let source = String::from_utf8(read_bytes(&mut input, 24 * 1024 * 1024)?)?;
     let url_is_web = matches!(url.scheme(), "https" | "http");
-    let mut engine = Engine::parse_with_scripts(url, &source, scripts);
+    let mut engine = Engine::parse_with_options(url, &source, options);
     let web = scripts && url_is_web && engine.permits_scripts();
     let mut seed = engine.seed();
     let mut programs = Resources::new();
@@ -346,7 +347,11 @@ impl Session {
             data: None,
         };
         session.watch.send(true)?;
-        send(&mut session.input, &(&session.url, scripts))?;
+        let options = ParseOptions {
+            scripts,
+            site_workarounds: session.loader.site_workarounds,
+        };
+        send(&mut session.input, &(&session.url, options))?;
         write_bytes(&mut session.input, html.as_bytes())?;
         let mut seed: PageSeed =
             recv(&mut session.output).context("Renderer stopped during parsing")?;

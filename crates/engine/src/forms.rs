@@ -18,7 +18,8 @@ pub fn collect(doc: &Document) -> (Vec<QueryForm>, HashMap<usize, Action>) {
             // DuckDuckGo's HTML page uses POST even for its search bar.
             // Bind our own GET search to those two controls. Never serialize
             // a POST form, its action, pagination tokens or other fields.
-            if doc.url.origin().ascii_serialization() == "https://html.duckduckgo.com"
+            if doc.site_workarounds
+                && doc.url.origin().ascii_serialization() == "https://html.duckduckgo.com"
                 && doc.url.path() == "/html/"
                 && form.attr("name") == Some("x")
                 && form.attr("action") == Some("/html/")

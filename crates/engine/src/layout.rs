@@ -979,6 +979,7 @@ pub fn build(engine: &mut Engine, size: [u32; 2]) -> Scene {
     let doc = engine.doc.clone();
     let (searches, targets) = crate::forms::collect(&doc);
     let info = PageInfo {
+        site_workarounds: doc.site_workarounds,
         searches,
         title: doc.title(),
         pending: engine.imports.clone(),

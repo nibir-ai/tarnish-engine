@@ -20,7 +20,7 @@ for page in tests/pages/*.html; do
     name=$(basename "$page" .html)
     args=()
     if [[ "$name" == 10-basic-js ]]; then args+=(--scripts); fi
-    target/debug/tarnish "$page" --size 960x720 "${args[@]}" --dump --network \
+    target/debug/tarnish "$page" --no-site-workarounds --size 960x720 "${args[@]}" --dump --network \
         --screenshot "$dest/tarnished/$name.png" >"$dest/metadata/$name.json" 2>"$dest/metadata/$name.log"
     "$browser" --headless --disable-gpu --disable-background-networking --no-first-run \
         --no-default-browser-check --user-data-dir="$profile" --force-device-scale-factor=1 \

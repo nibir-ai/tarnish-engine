@@ -228,7 +228,11 @@ impl Browser {
             return;
         }
         let result = std::env::current_exe().and_then(|path| {
-            std::process::Command::new(path)
+            let mut command = std::process::Command::new(path);
+            if !self.loader.site_workarounds {
+                command.arg("--no-site-workarounds");
+            }
+            command
                 .arg("--private")
                 .env("TARNISH_PRIVATE_RAM", self.profile.state.ram.label())
                 .spawn()

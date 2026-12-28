@@ -27,6 +27,7 @@ fn main() -> Result<()> {
     let mut private = false;
     let mut scripts = false;
     let mut web_scripts = false;
+    let mut site_workarounds = true;
     let mut clicks = Vec::new();
     let mut folders = vec![];
     let mut view = View::new(1200, 820);
@@ -39,6 +40,7 @@ fn main() -> Result<()> {
             "--renderer" => return ipc::renderer(),
             "--scripts" => scripts = true,
             "--web-scripts" => web_scripts = true,
+            "--no-site-workarounds" => site_workarounds = false,
             "--extension" => {
                 ensure!(
                     folders.len() < extensions::MAX_EXTENSIONS,
@@ -77,6 +79,7 @@ tarnish [URL or path] [--scripts] [--private]
 tarnish [URL or path] [--dump] [--network] [--reader]
         [--extension FOLDER] [--dark | --light] [--pdf FILE.pdf] [--screenshot FILE.png] [--size WIDTHxHEIGHT] [--click X,Y]
 
+--no-site-workarounds disables site-specific rendering and navigation rules for this session.
 --scripts enables inline JavaScript for trusted local files.
 --web-scripts opts in the initial trusted HTTPS origin for this session on Linux.
 The graphical browser starts at about:home. Headless output defaults to about:tarnish."#,
@@ -106,6 +109,7 @@ The graphical browser starts at about:home. Headless output defaults to about:ta
             .unwrap_or(if headless { TOUR } else { HOME }),
     )?;
     let mut loader = Loader::new()?;
+    loader.site_workarounds = site_workarounds;
     ensure!(
         headless || folders.is_empty(),
         "Use the Extensions panel in desktop windows"

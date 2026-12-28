@@ -316,3 +316,11 @@ fn scripted_startup_matches_the_chromium_lifecycle_fixture() {
     let static_page = dump(&[path]);
     assert!(!static_page.scripts_running && static_page.regions.is_empty());
 }
+
+#[test]
+fn site_workaround_switch_reaches_the_renderer_without_persisting() {
+    let disabled = dump(&["--no-site-workarounds", "about:blank"]);
+    assert!(!disabled.site_workarounds);
+    assert!(!disabled.scripts_running);
+    assert!(dump(&["about:blank"]).site_workarounds);
+}

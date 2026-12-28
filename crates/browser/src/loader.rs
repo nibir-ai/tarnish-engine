@@ -273,6 +273,7 @@ fn cache_age(response: &Response) -> Option<u64> {
 
 #[derive(Clone)]
 pub struct Loader {
+    pub site_workarounds: bool,
     pub extensions: Arc<Vec<crate::extensions::Extension>>,
     client: Client,
     external: Client,
@@ -304,6 +305,7 @@ impl Loader {
                 .tcp_nodelay(true)
         };
         Ok(Self {
+            site_workarounds: true,
             extensions: Default::default(),
             client: client().build()?,
             external: client()

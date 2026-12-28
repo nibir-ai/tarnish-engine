@@ -51,6 +51,8 @@ Press **F12** on any page to inspect its elements and console. For an offline ex
 
 The JSON dump includes text runs, hit regions, elements, supported forms and console output. Network timings go to stderr.
 
+Use `--no-site-workarounds` with the desktop browser or a terminal capture to disable the [six site-specific rules](tests/phase-2/00/README.md#site-specific-behavior-observed-in-this-baseline) for that session. This leaves script permissions and content filtering unchanged. The rules are on by default. Check `site_workarounds` and `scripts_running` in `--dump` to verify the renderer settings. The [fixture runner](tests/capture-pages.sh) disables the rules.
+
 ### Architecture
 
 [Engine architecture](docs/engine.md) traces a [navigation](docs/engine.md#one-navigation) from the first request to the rendered document. See also the [Chromium loading comparison](docs/research/chromium-loading.md).

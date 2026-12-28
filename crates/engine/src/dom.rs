@@ -6,6 +6,7 @@ use url::Url;
 
 #[derive(Clone)]
 pub struct Document {
+    pub site_workarounds: bool,
     pub html: Html,
     pub base: Url,
     pub url: Url,
@@ -14,11 +15,11 @@ pub struct Document {
     pub console: RefCell<Vec<String>>,
 }
 impl Document {
-    pub fn new(url: Url, source: &str, scripts: bool) -> Self {
+    pub fn new(url: Url, source: &str, options: crate::ParseOptions) -> Self {
         use html5ever::{driver, tendril::TendrilSink};
         // Render the fallback markup of sites that offer it to non-scripted agents.
         let mut opts = driver::ParseOpts::default();
-        opts.tree_builder.scripting_enabled = scripts;
+        opts.tree_builder.scripting_enabled = options.scripts;
         let html = driver::parse_document(scraper::HtmlTreeSink::new(Html::new_document()), opts)
             .one(source);
         let ids: Vec<_> = html
@@ -33,6 +34,7 @@ impl Document {
             .and_then(|e| url.join(e.attr("href")?).ok())
             .unwrap_or_else(|| url.clone());
         Self {
+            site_workarounds: options.site_workarounds,
             html,
             base,
             url,
@@ -58,7 +60,8 @@ impl Document {
         // The HTML search endpoint wraps result URLs in a script-only
         // redirect page. Resolve the real target for hover, copy and click.
         // Never initiate navigation just because a page contains a redirect.
-        if self.url.host_str() == Some("html.duckduckgo.com")
+        if self.site_workarounds
+            && self.url.host_str() == Some("html.duckduckgo.com")
             && self.url.scheme() == "https"
             && self.url.port().is_none()
             && self.url.path() == "/html/"
