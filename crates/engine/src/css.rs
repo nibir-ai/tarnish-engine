@@ -1151,10 +1151,10 @@ impl Computed {
                 }
             }
             "fill" => {
-                f.svg_fill=match v {
-                    "currentcolor"=>Some(f.color),
-                    "none"=>Some([0;4]),
-                    _=>color(v)
+                f.svg_fill = match v {
+                    "currentcolor" => Some(f.color),
+                    "none" => Some([0; 4]),
+                    _ => color(v),
                 }
             }
             "color" => {
@@ -1491,8 +1491,9 @@ impl Computed {
                     _ => Default::default(),
                 }
             }
-            "grid-template-columns" | "grid-template-rows" => grid::template(s,k,v,u),
-            "grid-column" | "grid-row" | "grid-column-start" | "grid-column-end" | "grid-row-start" | "grid-row-end" => grid::place(s,k,v),
+            "grid-template-columns" | "grid-template-rows" => grid::template(s, k, v, u),
+            "grid-column" | "grid-row" | "grid-column-start" | "grid-column-end"
+            | "grid-row-start" | "grid-row-end" => grid::place(s, k, v),
             _ => {
                 if let Some(key) = k.strip_prefix("margin-")
                     && let Some(value) = u.dim(v)

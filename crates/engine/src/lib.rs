@@ -398,10 +398,10 @@ impl Engine {
                     if el.attr("xmlns").is_none() {
                         svg = svg.replacen("<svg", r#"<svg xmlns="http://www.w3.org/2000/svg""#, 1);
                     }
-                    if svg.len()<=remaining && svg.len()<=1024*1024 {
-                        remaining-=svg.len();
-                        count+=1;
-                        self.inline_svg.insert(url,sprite::InlineSvg::new(svg));
+                    if svg.len() <= remaining && svg.len() <= 1024 * 1024 {
+                        remaining -= svg.len();
+                        count += 1;
+                        self.inline_svg.insert(url, sprite::InlineSvg::new(svg));
                     }
                     continue;
                 }

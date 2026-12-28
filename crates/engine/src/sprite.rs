@@ -106,27 +106,47 @@ pub fn decode(
 // Inline SVG inherits page paint, which may change as sheets arrive or
 // the viewport changes. Decode visible roots after the cascade is known.
 pub struct InlineSvg {
-    source:String,
-    painted:Option<(crate::css::Color,Option<crate::css::Color>)>,
+    source: String,
+    painted: Option<(crate::css::Color, Option<crate::css::Color>)>,
 }
 impl InlineSvg {
-    pub fn new(source:String)->Self {Self{source,painted:None}}
-    pub fn rasterize(&mut self,font:&crate::css::Font,url:Url,images:&mut HashMap<Url,tiny_skia::Pixmap>,remaining:&mut u32){
-        let key=(font.color,font.svg_fill);
-        if self.painted==Some(key){return;}
-        if let Some(previous)=images.remove(&url){
-            *remaining+=previous.width()*previous.height();
+    pub fn new(source: String) -> Self {
+        Self {
+            source,
+            painted: None,
         }
-        self.painted=Some(key);
-        let mut source=self.source.clone();
-        if let Some(end)=source.rfind("</svg>") {
-            let rgba=|[r,g,b,a]:crate::css::Color|format!("rgba({r},{g},{b},{})",a as f32/255.);
-            let fill=font.svg_fill.map(|color|format!("fill:{};",rgba(color))).unwrap_or_default();
-            source.insert_str(end,&format!("<style>svg{{color:{};{fill}}}</style>",rgba(font.color)));
+    }
+    pub fn rasterize(
+        &mut self,
+        font: &crate::css::Font,
+        url: Url,
+        images: &mut HashMap<Url, tiny_skia::Pixmap>,
+        remaining: &mut u32,
+    ) {
+        let key = (font.color, font.svg_fill);
+        if self.painted == Some(key) {
+            return;
         }
-        if let Some(icon)=paint::decode(source.as_bytes(),*remaining){
-            *remaining-=icon.width()*icon.height();
-            images.insert(url,icon);
+        if let Some(previous) = images.remove(&url) {
+            *remaining += previous.width() * previous.height();
+        }
+        self.painted = Some(key);
+        let mut source = self.source.clone();
+        if let Some(end) = source.rfind("</svg>") {
+            let rgba =
+                |[r, g, b, a]: crate::css::Color| format!("rgba({r},{g},{b},{})", a as f32 / 255.);
+            let fill = font
+                .svg_fill
+                .map(|color| format!("fill:{};", rgba(color)))
+                .unwrap_or_default();
+            source.insert_str(
+                end,
+                &format!("<style>svg{{color:{};{fill}}}</style>", rgba(font.color)),
+            );
+        }
+        if let Some(icon) = paint::decode(source.as_bytes(), *remaining) {
+            *remaining -= icon.width() * icon.height();
+            images.insert(url, icon);
         }
     }
 }

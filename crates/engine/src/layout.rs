@@ -508,8 +508,16 @@ impl Builder<'_> {
             flow.pending_anchors.push(name.to_string());
         }
         let bg = if block { [0; 4] } else { style.background };
-        if tag=="svg" && let Some(url)=doc.image_url(el) && let Some(source)=self.engine.inline_svg.get_mut(&url) {
-            source.rasterize(&style.font,url,&mut self.engine.images,&mut self.engine.remaining_pixels);
+        if tag == "svg"
+            && let Some(url) = doc.image_url(el)
+            && let Some(source) = self.engine.inline_svg.get_mut(&url)
+        {
+            source.rasterize(
+                &style.font,
+                url,
+                &mut self.engine.images,
+                &mut self.engine.remaining_pixels,
+            );
         }
         let picture = if matches!(tag, "img" | "svg") {
             let preferred = doc.responsive_image(el, self.scene.size[0] as f32);
