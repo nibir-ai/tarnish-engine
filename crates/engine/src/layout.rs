@@ -1113,7 +1113,13 @@ pub fn build(engine: &mut Engine, size: [u32; 2]) -> Scene {
         } else {
             None
         },
-        console: doc.console.borrow().clone(),
+        console: doc
+            .console
+            .borrow()
+            .iter()
+            .cloned()
+            .chain(engine.styles.warnings())
+            .collect(),
         ..Default::default()
     };
     let scene = Scene {

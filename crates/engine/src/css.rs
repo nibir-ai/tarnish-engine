@@ -1,5 +1,6 @@
 //! Tokenization and selector matching use Servo crates. We choose origins,
 //! specificity, source order, inheritance and conversion to layout values here.
+mod budget;
 mod grid;
 mod math;
 use cosmic_text::{Align, Family, Weight};
@@ -168,32 +169,40 @@ impl Media {
         Some(query)
     }
 }
-struct Rules(bool, usize);
-impl<'i> AtRuleParser<'i> for Rules {
+struct Rules<'a> {
+    author: bool,
+    depth: usize,
+    large_sheet: bool,
+    // Absolute end in document order. Nested blocks share their parent's allowance.
+    end: usize,
+    budget: &'a mut budget::Budget,
+}
+
+// None ends the current rule list early. Errors still skip only the invalid rule.
+type Batch = Option<Vec<Rule>>;
+impl<'i> AtRuleParser<'i> for Rules<'_> {
     type Prelude = Vec<Media>;
-    type AtRule = Vec<Rule>;
+    type AtRule = Batch;
     type Error = ();
     fn parse_prelude(
         &mut self,
         name: CowRcStr<'i>,
         p: &mut Parser<'i>,
     ) -> Result<Vec<Media>, ParseError<()>> {
-        if self.1 < 8 && name.eq_ignore_ascii_case("layer") {
+        if self.depth >= budget::DEPTH {
+            self.budget.warn("nesting depth", budget::DEPTH);
+            return Err(ParseError::unexpected_token());
+        }
+        if name.eq_ignore_ascii_case("layer") {
             while p.next().is_ok() {}
             return Ok(vec![Media::default()]);
         }
-        if self.1 >= 8 || !name.eq_ignore_ascii_case("media") {
+        if !name.eq_ignore_ascii_case("media") {
             return Err(ParseError::unexpected_token());
         }
         let start = p.position();
         while p.next().is_ok() {}
-        let conditions: Vec<_> = p
-            .slice_from(start)
-            .to_ascii_lowercase()
-            .split(',')
-            .filter_map(Media::parse)
-            .take(16)
-            .collect();
+        let conditions = self.budget.conditions(p.slice_from(start));
         if conditions.is_empty() {
             return Err(ParseError::unexpected_token());
         }
@@ -204,24 +213,48 @@ impl<'i> AtRuleParser<'i> for Rules {
         conditions: Vec<Media>,
         _: &ParserState,
         p: &mut Parser<'i>,
-    ) -> Result<Vec<Rule>, ParseError<()>> {
-        let rules = StyleSheetParser::new(p, &mut Rules(self.0, self.1 + 1))
+    ) -> Result<Batch, ParseError<()>> {
+        let mut nested = Rules {
+            author: self.author,
+            depth: self.depth + 1,
+            large_sheet: self.large_sheet,
+            end: self.end.min(self.budget.rules + budget::BLOCK_RULES),
+            budget: self.budget,
+        };
+        let rules = StyleSheetParser::new(p, &mut nested)
             .flatten()
+            .map_while(|batch| batch)
             .flatten()
-            .take(8192)
             .map(|mut rule| {
                 rule.media.push(conditions.clone());
                 rule
             })
             .collect();
-        Ok(rules)
+        Ok(Some(rules))
     }
 }
-impl<'i> QualifiedRuleParser<'i> for Rules {
+impl<'i> QualifiedRuleParser<'i> for Rules<'_> {
     type Prelude = (SelectorList<Simple>, bool);
-    type QualifiedRule = Vec<Rule>;
+    type QualifiedRule = Batch;
     type Error = ();
     fn parse_prelude(&mut self, p: &mut Parser<'i>) -> Result<Self::Prelude, ParseError<()>> {
+        // A single selector list can be much larger than the retained selector
+        // budget. Bound it before allocating the selector tree on large sheets.
+        let mut checked;
+        let p = if self.large_sheet {
+            let start = p.position();
+            while p.next().is_ok() {
+                if p.slice_from(start).len() > budget::PRELUDE_BYTES {
+                    self.budget
+                        .warn("selector list bytes", budget::PRELUDE_BYTES);
+                    return Err(ParseError::unexpected_token());
+                }
+            }
+            checked = Parser::new(p.slice_from(start));
+            &mut checked
+        } else {
+            p
+        };
         // Unsupported dynamic pseudo-classes should not drop the static
         // members of a grouped rule (e.g. ".button, .button:hover").
         let start = p.position();
@@ -290,8 +323,29 @@ impl<'i> QualifiedRuleParser<'i> for Rules {
         (list, clearfix): Self::Prelude,
         _: &ParserState,
         p: &mut Parser<'i>,
-    ) -> Result<Vec<Rule>, ParseError<()>> {
-        let declarations = declarations(p);
+    ) -> Result<Batch, ParseError<()>> {
+        if self.budget.rules >= self.end {
+            if self.end == budget::RULES {
+                self.budget.warn("document rules", budget::RULES);
+            } else {
+                self.budget.warn("block rules", budget::BLOCK_RULES);
+            }
+            return Ok(None);
+        }
+        let selectors = list.slice().len();
+        if selectors > budget::SELECTORS - self.budget.selectors {
+            self.budget.warn("selectors", budget::SELECTORS);
+            return Ok(None);
+        }
+        let remaining = budget::DECLARATIONS - self.budget.declarations;
+        let declarations: Vec<_> = RuleBodyParser::new(p, &mut Declarations)
+            .flatten()
+            .take(remaining + 1)
+            .collect();
+        if declarations.len() > remaining {
+            self.budget.warn("declarations", budget::DECLARATIONS);
+            return Ok(None);
+        }
         if clearfix
             && !(declarations
                 .iter()
@@ -304,15 +358,18 @@ impl<'i> QualifiedRuleParser<'i> for Rules {
                         && matches!(d.value.as_str(), "\"\"" | "''" | "\" \"" | "' '")
                 }))
         {
-            return Ok(vec![]);
+            return Ok(Some(vec![]));
         }
-        Ok(vec![Rule {
+        self.budget.rules += 1;
+        self.budget.selectors += selectors;
+        self.budget.declarations += declarations.len();
+        Ok(Some(vec![Rule {
             list,
             clearfix,
             declarations,
-            author: self.0,
+            author: self.author,
             media: vec![],
-        }])
+        }]))
     }
 }
 
@@ -543,6 +600,7 @@ fn substitute(
 #[derive(Default)]
 pub struct Cascade {
     pub reader: bool,
+    budget: budget::Budget,
     rules: Vec<Rule>,
     global: Vec<usize>,
     tags: HashMap<String, Vec<usize>>,
@@ -554,6 +612,9 @@ impl Cascade {
         let mut result = Self::default();
         result.extend(include_str!("ua.css"), false);
         result
+    }
+    pub fn warnings(&self) -> impl Iterator<Item = String> + '_ {
+        self.budget.warnings()
     }
     pub fn extend(&mut self, s: &str, author: bool) {
         self.extend_from(s, author, None);
@@ -568,22 +629,31 @@ impl Cascade {
         base: Option<&url::Url>,
         media: Option<&str>,
     ) {
-        let conditions = media.filter(|m| !m.trim().is_empty()).map(|m| {
-            m.to_ascii_lowercase()
-                .split(',')
-                .filter_map(Media::parse)
-                .take(16)
-                .collect::<Vec<_>>()
-        });
+        let conditions = media
+            .filter(|m| !m.trim().is_empty())
+            .map(|m| self.budget.conditions(m));
         if conditions.as_ref().is_some_and(Vec::is_empty) {
             return;
         }
+        // Never truncate a sheet mid-token. A later small sheet can still fit.
+        if s.len() > budget::BYTES - self.budget.bytes {
+            self.budget.warn("stylesheet bytes", budget::BYTES);
+            return;
+        }
+        self.budget.bytes += s.len();
         let mut parser = Parser::new(s);
         use selectors::parser::Component;
-        for mut rule in StyleSheetParser::new(&mut parser, &mut Rules(author, 0))
+        let mut rules = Rules {
+            author,
+            depth: 0,
+            large_sheet: s.len() > budget::PRELUDE_BYTES,
+            end: budget::RULES,
+            budget: &mut self.budget,
+        };
+        for mut rule in StyleSheetParser::new(&mut parser, &mut rules)
             .flatten()
+            .map_while(|batch| batch)
             .flatten()
-            .take(16384usize.saturating_sub(self.rules.len()))
         {
             if let Some(group) = &conditions {
                 rule.media.push(group.clone());
