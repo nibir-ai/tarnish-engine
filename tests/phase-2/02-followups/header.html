@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Late header styles</title>
+<style>
+  body { margin: 16px; font: 16px/24px sans-serif }
+  header { background: #202b3c; color: white; padding: 12px }
+  nav div { width: 112px }
+</style>
+<!-- earlier rules -->
+<style>
+  .label { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  @media (width >= 1012px) {
+    .toggle { display:none }
+    nav { display:flex }
+  }
+</style>
+<header>
+  <h2 class="label">Navigation Menu</h2>
+  <div class="toggle">Mobile toggle</div>
+  <nav><div>Explore</div><div>Projects</div><div>Help</div></nav>
+</header>
+<p>Page content</p>
