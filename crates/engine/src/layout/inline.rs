@@ -194,10 +194,9 @@ impl Paragraph {
         spans: &mut [Span],
         width: Option<f32>,
     ) -> Size<f32> {
-        if !spans
-            .iter()
-            .any(|s| !s.layers.is_empty() || s.font.baseline_shift != 0.)
-        {
+        if !spans.iter().any(|s| {
+            !s.layers.is_empty() || s.font.baseline_shift != 0. || s.font.word_spacing != 0.
+        }) {
             return measure_text(&mut self.buffer, fonts, width);
         }
         let width = width.map(|v| v.max(1.));
@@ -213,6 +212,25 @@ impl Paragraph {
                 for part in &mut shape.spans {
                     for glyph in part.words.iter_mut().flat_map(|w| &mut w.glyphs) {
                         let span = &mut spans[glyph.metadata];
+                        // CSS Text 3 §7.1 applies to surviving word separators,
+                        // including non-breaking spaces, before line breaking.
+                        if span.font.word_spacing != 0.
+                            && glyph.x_advance > 0.
+                            && matches!(
+                                source.text().get(glyph.start..glyph.end),
+                                Some(
+                                    " " | "\u{a0}"
+                                        | "\u{1361}"
+                                        | "\u{10100}"
+                                        | "\u{10101}"
+                                        | "\u{1039f}"
+                                        | "\u{1091f}"
+                                )
+                            )
+                        {
+                            glyph.x_advance =
+                                (glyph.x_advance + span.font.word_spacing / span.font.size).max(0.);
+                        }
                         span.ascent = glyph.ascent;
                         span.descent = glyph.descent;
                         let [left, right] =
@@ -419,7 +437,7 @@ impl Flow {
                     if !word.is_empty() {
                         self.paragraph(b, std::mem::take(&mut word), true);
                     }
-                    self.gap_before = true;
+                    self.gap_before = Some(span.font.word_spacing);
                     self.gap_action = span.action.clone();
                 }
             }
@@ -430,13 +448,13 @@ impl Flow {
     }
 
     pub(super) fn line_spacing(&self, b: &mut Builder) -> f32 {
-        if !self.gaps.iter().any(|gap| *gap) {
+        let Some(&spacing) = self.gaps.iter().skip(1).flatten().next() else {
             return 0.;
-        }
+        };
         let f = self.parent_font;
         let mut buffer = Buffer::new(&mut b.engine.fonts, metrics(f));
         buffer.set_rich_text([(" ", attrs(f))], &attrs(f), Shaping::Advanced, None);
-        let space = buffer
+        let space: f32 = buffer
             .line_shape(&mut b.engine.fonts, 0)
             .into_iter()
             .flat_map(|l| &l.spans)
@@ -444,14 +462,15 @@ impl Flow {
             .map(|w| w.width(f.size))
             .sum();
         // A flex gap disappears automatically when the line wraps.
-        if self.gaps.iter().skip(1).all(|v| *v) {
-            return space;
+        if self.gaps.iter().skip(1).all(|v| *v == Some(spacing)) {
+            return (space + spacing).max(0.);
         }
         for (&id, &gap) in self.line.iter().zip(&self.gaps).skip(1) {
-            if gap {
+            if let Some(extra) = gap {
                 let mut style = b.tree.style(id).unwrap().clone();
                 if !style.margin.left.into_raw().uses_percentage() {
-                    style.margin.left = length(margin(style.margin.left, 0.) + space);
+                    style.margin.left =
+                        length(margin(style.margin.left, 0.) + (space + extra).max(0.));
                     b.tree.set_style(id, style).unwrap();
                 }
             }

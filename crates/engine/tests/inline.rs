@@ -234,3 +234,39 @@ fn shifted_link_targets_follow_the_ink_on_both_sides_of_the_baseline() {
     assert!(info.hit(15., up + 1.).is_none());
     assert_eq!(rgb(&pixels, 10, down as usize + 5), [255, 255, 0]);
 }
+
+#[test]
+fn word_spacing_only_adjusts_surviving_spaces_between_inline_blocks() {
+    // The 20px monospace font has a 12px space. Multiple source spaces
+    // collapse to one. Adjacent boxes without whitespace stay adjacent.
+    for (spacing, gap, separator) in [
+        ("normal", 12, "  \n "),
+        ("-4px", 8, "\n"),
+        ("-1em", 0, " "),
+        ("0.25em", 17, " "),
+        ("6px", 0, ""),
+    ] {
+        let mut engine = page(&format!(
+            r#"<style>i{{display:inline-block;width:30px;height:28px;background:red}}i+i{{background:blue}}</style><div style="word-spacing:{spacing}"><div><i></i>{separator}<i></i></div></div>"#
+        ));
+        let (_, pixels) = engine.render(VIEW).unwrap();
+        assert_eq!(rgb(&pixels, 29, 12), [255, 0, 0]);
+        for x in 30..30 + gap {
+            assert_eq!(rgb(&pixels, x, 12), [255; 3]);
+        }
+        assert_eq!(rgb(&pixels, 30 + gap, 12), [0, 0, 255], "{spacing}");
+    }
+}
+
+#[test]
+fn inherited_word_spacing_affects_shaping_wrapping_and_can_be_reset() {
+    let mut engine = page(
+        r#"<div style="word-spacing:0.25em"><div>a   b</div><div>a&nbsp;b</div><div style="word-spacing:normal">a b</div><div style="width:38px">a b</div></div>"#,
+    );
+    let info = engine.layout(VIEW);
+    near(info.lines[0].rect[2], 41.);
+    near(info.lines[1].rect[2], 41.);
+    near(info.lines[2].rect[2], 36.);
+    assert_eq!(info.lines[3].text, "a");
+    assert_eq!(info.lines[4].text, "b");
+}

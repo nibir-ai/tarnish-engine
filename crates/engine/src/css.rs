@@ -325,6 +325,7 @@ pub struct Font {
     pub fixed_line_height: Option<f32>,
     // Accumulated inline baseline displacement, in CSS pixels, positive down.
     pub baseline_shift: f32,
+    pub word_spacing: f32,
     pub weight: Weight,
     pub italic: bool,
     pub family: Family<'static>,
@@ -347,6 +348,7 @@ impl Default for Font {
             leading: 1.3,
             fixed_line_height: None,
             baseline_shift: 0.,
+            word_spacing: 0.,
             weight: Weight::NORMAL,
             italic: false,
             family: Family::Serif,
@@ -1280,6 +1282,15 @@ impl Computed {
                 "normal" => f.break_word = false,
                 _ => {}
             },
+            "word-spacing" => {
+                if v == "normal" {
+                    f.word_spacing = 0.;
+                } else if let Some(px) = u.px(v)
+                    && number(v).is_none_or(|n| n == 0.)
+                {
+                    f.word_spacing = px;
+                }
+            }
             "word-break" => match v {
                 "break-all" => f.break_all = true,
                 "normal" => f.break_all = false,

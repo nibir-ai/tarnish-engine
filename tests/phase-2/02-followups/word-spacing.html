@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Space between inline blocks</title>
+<style>
+  body { margin: 16px; font: 16px/24px "Liberation Sans", sans-serif }
+  section { margin-bottom: 12px }
+  span, b { display: inline-block; height: 28px; vertical-align: top }
+  span { width: 180px; background: #a9cfee }
+  b { width: 50px; background: #23559a }
+  .tight { word-spacing: -4px }
+  .wide { word-spacing: 6px }
+</style>
+Normal
+<section><span></span>
+  <b></b></section>
+Minus 4px
+<section class="tight"><span></span>
+  <b></b></section>
+Plus 6px
+<section class="wide"><span></span>
+  <b></b></section>

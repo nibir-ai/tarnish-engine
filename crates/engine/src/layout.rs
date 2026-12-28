@@ -158,8 +158,9 @@ struct Flow {
     spans: Vec<Span>,
     layers: Vec<Layer>,
     line: Vec<NodeId>,
-    gaps: Vec<bool>,
-    gap_before: bool,
+    // None means adjacent boxes. A collapsed space carries its CSS word-spacing.
+    gaps: Vec<Option<f32>>,
+    gap_before: Option<f32>,
     gap_action: Option<Action>,
     parent_font: Font,
     align: Option<cosmic_text::Align>,
@@ -178,7 +179,7 @@ impl Flow {
                     self.space = false;
                 } else if matches!(ch, ' ' | '\t' | '\n' | '\r' | '\x0c') {
                     if text.is_empty() && self.spans.is_empty() && !self.line.is_empty() {
-                        self.gap_before = true;
+                        self.gap_before = Some(style.font.word_spacing);
                     }
                     self.space = text
                         .chars()
@@ -249,7 +250,7 @@ impl Flow {
         self.children.push(row);
         self.line.clear();
         self.gaps.clear();
-        self.gap_before = false;
+        self.gap_before = None;
         self.gap_action = None;
     }
     fn text_node(&mut self, b: &mut Builder, in_line: bool) {
@@ -576,7 +577,9 @@ impl Builder<'_> {
             style.layout.align_self = style.vertical_align;
             let trailing = outer.space;
             outer.text_node(self, true);
-            outer.gap_before |= trailing;
+            if trailing {
+                outer.gap_before = Some(parent.0.word_spacing);
+            }
         } else if block && !absolute {
             outer.flush(self);
         }
