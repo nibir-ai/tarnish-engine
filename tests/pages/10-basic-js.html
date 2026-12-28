@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Basic JavaScript</title>
+<style>
+  body { margin: 32px; font: 20px/30px "Liberation Sans", sans-serif; }
+  button { font: inherit; }
+  .ready { color: #087245; }
+</style>
+<p id="status">Script has not run</p>
+<button type="button" id="add">Add one</button>
+<p id="count">Count 0</p>
+<script>
+  const statusLine = document.getElementById('status');
+  statusLine.textContent = 'Script ran';
+  statusLine.classList.add('ready');
+  let count = 0;
+  document.querySelector('#add').addEventListener('click', () => {
+    document.getElementById('count').textContent = 'Count ' + (++count);
+  });
+</script>

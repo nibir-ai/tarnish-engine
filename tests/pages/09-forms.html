@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Forms</title>
+<style>
+  body { margin: 32px; font: 18px/28px "Liberation Sans", sans-serif; }
+  input, select, textarea, button { font: 16px "Liberation Sans", sans-serif; }
+</style>
+<form method="get">
+  <p><label>Search <input type="search" name="q" value="Tarnished"></label> <button>Find</button></p>
+</form>
+<form method="get">
+  <p><label>Name <input name="name" placeholder="Full name"></label></p>
+  <p><label><input type="checkbox" name="news" checked> Send updates</label></p>
+  <p><label>Size <select name="size"><option>Small</option><option selected>Large</option></select></label></p>
+  <p><label>Notes<br><textarea name="notes" rows="3" cols="24">First line</textarea></label></p>
+  <button type="submit">Save</button> <button type="reset">Reset</button>
+</form>

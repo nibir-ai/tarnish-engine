@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Flexbox</title>
+<style>
+  body { margin: 32px; font: 18px/24px "Liberation Sans", sans-serif; }
+  section { display: flex; width: 480px; height: 120px; align-items: center;
+            justify-content: space-between; gap: 12px; margin-bottom: 32px; background: #eee; }
+  div { padding: 12px; background: #b6e4db; }
+  .fluid div { flex: 1 1 0; }
+  .fluid .wide { flex-grow: 2; }
+  .wrap { flex-wrap: wrap; height: auto; }
+  .wrap div { flex: 0 0 180px; }
+</style>
+<section><div>Left</div><div>Center</div><div>Right</div></section>
+<section class="fluid"><div>One</div><div class="wide">Two</div><div>One</div></section>
+<section class="wrap"><div>First</div><div>Second</div><div>Third</div><div>Fourth</div></section>

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tarnished · Phase 1 comparisons</title>
+<style>
+  * {box-sizing:border-box}
+  body {max-width:1520px;margin:0 auto;padding:24px;color:#1e293b;background:#f0f3f6;font:16px/1.5 system-ui,sans-serif}
+  h1 {font-size:32px;line-height:1.2;margin:8px 0}
+  h2 {font-size:21px;margin:0}
+  nav {margin:20px 0}
+  a {color:#134f80;text-underline-offset:3px}
+  nav a {display:inline-block;margin:0 16px 5px 0}
+  p {max-width:85ch;margin:8px 0 16px}
+  section {border-top:1px solid #b8c5d1;padding:22px 0 32px}
+  small, figcaption {color:#415268}
+  figure {width:49%;margin:0;display:inline-block;vertical-align:top}
+  figcaption {font-size:14px;font-weight:600;margin:0 0 5px}
+  img {display:block;width:100%;border:1px solid #c3cfda;background:white}
+  .meta {display:block;font-size:14px;margin-top:10px}
+  @media(max-width:720px) {figure{width:100%;margin-bottom:12px} body{padding:16px}}
+</style>
+<small>PHASE 1 &nbsp; / &nbsp; b610f23 &nbsp; / &nbsp; Linux &nbsp; / &nbsp; 28 December 2026</small>
+<h1>Tarnished and Chromium</h1>
+<p>Each pair uses the same local HTML and a 960 × 720 CSS pixel viewport at 1× scale. Select any screenshot to see the full PNG. Tarnished used the original page colors and enabled local scripts only on page 10.</p>
+<nav id="pages">
+<a href="#page-01">01 text wrapping</a>
+<a href="#page-02">02 default styles</a>
+<a href="#page-03">03 block layout</a>
+<a href="#page-04">04 inline layout</a>
+<a href="#page-05">05 box model</a>
+<a href="#page-06">06 images</a>
+<a href="#page-07">07 links</a>
+<a href="#page-08">08 flexbox</a>
+<a href="#page-09">09 forms</a>
+<a href="#page-10">10 basic JS</a>
+<a href="#more">Additional checks</a></nav>
+<section id="page-01"><h2>01 · Text wrapping</h2>
+<p>All three samples break at the same words. The long token wraps, and repeated spaces and the explicit line break survive. There are small glyph and baseline differences.</p>
+<figure><figcaption>Tarnished 0.3.0-dev</figcaption><a href="tarnished/01-text-wrapping.png"><img src="tarnished/01-text-wrapping.png" alt="Tarnished 0.3.0-dev"></a></figure>
+<figure><figcaption>Chromium 159.0.8154.112</figcaption><a href="chromium/01-text-wrapping.png"><img src="chromium/01-text-wrapping.png" alt="Chromium 159.0.8154.112"></a></figure>
+<span class="meta"><a href="../pages/01-text-wrapping.html">Open fixture</a> &nbsp; <a href="#pages">Back to list</a></span></section>
+<section id="page-02"><h2>02 · Default styles</h2>
+<p>The ordered list starts at 1 instead of 4. The nested bullets are solid and sit too far down. The spacing difference pushes the rule and preformatted text down.</p>
+<figure><figcaption>Tarnished 0.3.0-dev</figcaption><a href="tarnished/02-default-styles.png"><img src="tarnished/02-default-styles.png" alt="Tarnished 0.3.0-dev"></a></figure>
+<figure><figcaption>Chromium 159.0.8154.112</figcaption><a href="chromium/02-default-styles.png"><img src="chromium/02-default-styles.png" alt="Chromium 159.0.8154.112"></a></figure>
+<span class="meta"><a href="../pages/02-default-styles.html">Open fixture</a> &nbsp; <a href="#pages">Back to list</a></span></section>
+<section id="page-03"><h2>03 · Block layout</h2>
+<p>The centered column, nested percentage widths and vertical gaps align. The 32 px and 20 px adjoining margins collapse to 32 px.</p>
+<figure><figcaption>Tarnished 0.3.0-dev</figcaption><a href="tarnished/03-block-layout.png"><img src="tarnished/03-block-layout.png" alt="Tarnished 0.3.0-dev"></a></figure>
+<figure><figcaption>Chromium 159.0.8154.112</figcaption><a href="chromium/03-block-layout.png"><img src="chromium/03-block-layout.png" alt="Chromium 159.0.8154.112"></a></figure>
+<span class="meta"><a href="../pages/03-block-layout.html">Open fixture</a> &nbsp; <a href="#pages">Back to list</a></span></section>
+<section id="page-04"><h2>04 · Inline layout</h2>
+<p>The span loses its border and side padding, changing the line break. Text after the inline box moves to a new line prematurely. Superscript and subscript stay on the baseline.</p>
+<figure><figcaption>Tarnished 0.3.0-dev</figcaption><a href="tarnished/04-inline-layout.png"><img src="tarnished/04-inline-layout.png" alt="Tarnished 0.3.0-dev"></a></figure>
+<figure><figcaption>Chromium 159.0.8154.112</figcaption><a href="chromium/04-inline-layout.png"><img src="chromium/04-inline-layout.png" alt="Chromium 159.0.8154.112"></a></figure>
+<span class="meta"><a href="../pages/04-inline-layout.html">Open fixture</a> &nbsp; <a href="#pages">Back to list</a></span></section>
+<section id="page-05"><h2>05 · Box model</h2>
+<p>Both outer boxes match in size and position. The content box is 372 × 132 px and the border box is 320 × 96 px.</p>
+<figure><figcaption>Tarnished 0.3.0-dev</figcaption><a href="tarnished/05-box-model.png"><img src="tarnished/05-box-model.png" alt="Tarnished 0.3.0-dev"></a></figure>
+<figure><figcaption>Chromium 159.0.8154.112</figcaption><a href="chromium/05-box-model.png"><img src="chromium/05-box-model.png" alt="Chromium 159.0.8154.112"></a></figure>
+<span class="meta"><a href="../pages/05-box-model.html">Open fixture</a> &nbsp; <a href="#pages">Back to list</a></span></section>
+<section id="page-06"><h2>06 · Images</h2>
+<p>The external SVG scales at its natural and half widths. Cover stretches the circle into an oval. The green inline SVG rectangle at the bottom is missing.</p>
+<figure><figcaption>Tarnished 0.3.0-dev</figcaption><a href="tarnished/06-images.png"><img src="tarnished/06-images.png" alt="Tarnished 0.3.0-dev"></a></figure>
+<figure><figcaption>Chromium 159.0.8154.112</figcaption><a href="chromium/06-images.png"><img src="chromium/06-images.png" alt="Chromium 159.0.8154.112"></a></figure>
+<span class="meta"><a href="../pages/06-images.html">Open fixture</a> &nbsp; <a href="#pages">Back to list</a></span></section>
+<section id="page-07"><h2>07 · Links</h2>
+<p>Line breaks and link destinations are correct in the layout dump. The relative link resolves to page 03. The fragment has hit regions on both lines and its destination is at y = 392. This is a target check, not a navigation test.</p>
+<figure><figcaption>Tarnished 0.3.0-dev</figcaption><a href="tarnished/07-links.png"><img src="tarnished/07-links.png" alt="Tarnished 0.3.0-dev"></a></figure>
+<figure><figcaption>Chromium 159.0.8154.112</figcaption><a href="chromium/07-links.png"><img src="chromium/07-links.png" alt="Chromium 159.0.8154.112"></a></figure>
+<span class="meta"><a href="../pages/07-links.html">Open fixture</a> &nbsp; <a href="#pages">Back to list</a></span></section>
+<section id="page-08"><h2>08 · Flexbox</h2>
+<p>The spacing, unequal flex growth and wrapped rows match the reference for these three cases.</p>
+<figure><figcaption>Tarnished 0.3.0-dev</figcaption><a href="tarnished/08-flexbox.png"><img src="tarnished/08-flexbox.png" alt="Tarnished 0.3.0-dev"></a></figure>
+<figure><figcaption>Chromium 159.0.8154.112</figcaption><a href="chromium/08-flexbox.png"><img src="chromium/08-flexbox.png" alt="Chromium 159.0.8154.112"></a></figure>
+<span class="meta"><a href="../pages/08-flexbox.html">Open fixture</a> &nbsp; <a href="#pages">Back to list</a></span></section>
+<section id="page-09"><h2>09 · Forms</h2>
+<p>The checked box has no tick, the select has no arrow, and the textarea collapses to a small box. Over HTTP only the first form exposes a field and submit action. See the additional checks below.</p>
+<figure><figcaption>Tarnished 0.3.0-dev</figcaption><a href="tarnished/09-forms.png"><img src="tarnished/09-forms.png" alt="Tarnished 0.3.0-dev"></a></figure>
+<figure><figcaption>Chromium 159.0.8154.112</figcaption><a href="chromium/09-forms.png"><img src="chromium/09-forms.png" alt="Chromium 159.0.8154.112"></a></figure>
+<span class="meta"><a href="../pages/09-forms.html">Open fixture</a> &nbsp; <a href="#pages">Back to list</a></span></section>
+<section id="page-10"><h2>10 · Basic JavaScript</h2>
+<p>With local scripts enabled, both pages show green status text and Count 0. The Tarnished button is smaller. Two clicks changed the Tarnished count to 2.</p>
+<figure><figcaption>Tarnished 0.3.0-dev</figcaption><a href="tarnished/10-basic-js.png"><img src="tarnished/10-basic-js.png" alt="Tarnished 0.3.0-dev"></a></figure>
+<figure><figcaption>Chromium 159.0.8154.112</figcaption><a href="chromium/10-basic-js.png"><img src="chromium/10-basic-js.png" alt="Chromium 159.0.8154.112"></a></figure>
+<span class="meta"><a href="../pages/10-basic-js.html">Open fixture</a> &nbsp; <a href="#pages">Back to list</a></span></section>
+<section id="more"><h2>Additional checks</h2><p>The desktop uses the dark page theme on a fresh profile. The headless fixtures above use the original theme. These window captures are from a 1440 × 960 Wayland desktop.</p>
+<figure><figcaption>Default launch</figcaption><a href="desktop.png"><img src="desktop.png" alt="Default launch"></a></figure>
+<figure><figcaption>Forms in a private window</figcaption><a href="desktop-forms.png"><img src="desktop-forms.png" alt="Forms in a private window"></a></figure>
+<p>Additional Tarnished captures at 960 × 720</p>
+<figure><figcaption>Forms served over loopback HTTP</figcaption><a href="http-forms.png"><img src="http-forms.png" alt="Forms served over loopback HTTP"></a></figure>
+<figure><figcaption>Local JavaScript after two clicks</figcaption><a href="after-clicks.png"><img src="after-clicks.png" alt="Local JavaScript after two clicks"></a></figure>
+<p><a href="live.jpg">Twelve live site thumbnails</a> · <a href="#pages">Back to list</a></p></section>
+</html>

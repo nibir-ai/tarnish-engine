@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Text wrapping</title>
+<style>
+  body { margin: 32px; font: 20px/28px "Liberation Sans", sans-serif; }
+  p { margin: 0 0 28px; width: 330px; background: #e3f1fd; }
+  .token { overflow-wrap: anywhere; }
+  .kept { white-space: pre-wrap; }
+</style>
+<p>A short sentence wraps where the next word no longer fits. On the final line are two&nbsp;words.</p>
+<p class="token">Receipt number ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 received today.</p>
+<p class="kept">First     column
+Next line    with four spaces before “with”.</p>

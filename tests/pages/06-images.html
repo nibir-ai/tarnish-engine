@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Images</title>
+<style>
+  body { margin: 32px; font: 17px/24px "Liberation Sans", sans-serif; }
+  img, svg { display: block; margin-bottom: 18px; }
+  .fit { width: 240px; height: 150px; background: #eee; object-fit: cover; }
+  svg { fill: #008a48; }
+</style>
+Natural size
+<img src="swatch.svg" alt="Blue strip and orange circle">
+Width of 120 px
+<img src="swatch.svg" width="120" alt="Half-size swatch">
+Cover a 240 by 150 px rectangle
+<img class="fit" src="swatch.svg" alt="Crop the sides to fit">
+Inline SVG with a green fill from the stylesheet
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60" viewBox="0 0 80 60" fill="none">
+  <rect width="80" height="60"/>
+</svg>
