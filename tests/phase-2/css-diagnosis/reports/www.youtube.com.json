@@ -1,0 +1,55 @@
+{
+  "ignored_at_rules": {
+    "@container": 4,
+    "@font-face": 52
+  },
+  "partial_at_rules": {},
+  "ignored_properties": {
+    "-moz-box-align": 1,
+    "-moz-box-direction": 1,
+    "-moz-box-flex": 2,
+    "-moz-box-orient": 1,
+    "-moz-box-pack": 1,
+    "-moz-box-sizing": 1,
+    "-ms-flex": 2,
+    "-ms-flex-align": 1,
+    "-ms-flex-direction": 1,
+    "-ms-flex-pack": 1,
+    "-ms-flex-preferred-size": 1,
+    "-webkit-align-items": 1,
+    "-webkit-appearance": 1,
+    "-webkit-box-align": 1,
+    "-webkit-box-direction": 27,
+    "-webkit-box-flex": 26,
+    "-webkit-box-orient": 27,
+    "-webkit-box-pack": 1,
+    "-webkit-box-sizing": 1,
+    "-webkit-flex": 26,
+    "-webkit-flex-basis": 1,
+    "-webkit-flex-direction": 27,
+    "-webkit-flex-shrink": 1,
+    "-webkit-font-smoothing": 1,
+    "-webkit-justify-content": 1,
+    "-webkit-text-size-adjust": 1,
+    "border-bottom-color": 1,
+    "border-top-color": 1,
+    "box-shadow": 1,
+    "container-type": 1,
+    "opacity": 1,
+    "outline": 1,
+    "pointer-events": 2
+  },
+  "ignored_values": {
+    "color: inherit": 1,
+    "display: -moz-box": 3,
+    "display: -ms-flex": 2,
+    "display: -ms-flexbox": 3,
+    "display: -webkit-box": 54,
+    "display: -webkit-flex": 54,
+    "position: fixed": 1
+  },
+  "partial_values": {
+    "overflow-y: scroll": 1
+  },
+  "unresolved_variables": {}
+}

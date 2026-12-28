@@ -1,0 +1,63 @@
+{
+  "ignored_at_rules": {
+    "@counter-style": 3,
+    "@keyframes": 1,
+    "@supports": 70
+  },
+  "partial_at_rules": {},
+  "ignored_properties": {
+    "-moz-column-width": 2,
+    "-moz-tab-size": 29,
+    "-moz-user-select": 292,
+    "-webkit-mask-image": 8,
+    "-webkit-user-select": 292,
+    "border-collapse": 10,
+    "border-left-style": 24,
+    "border-left-width": 24,
+    "border-spacing": 13,
+    "border-style": 6,
+    "box-shadow": 5,
+    "break-inside": 225,
+    "caption-side": 10,
+    "column-width": 2,
+    "contain": 2,
+    "counter-increment": 233,
+    "counter-reset": 288,
+    "cursor": 27,
+    "direction": 2,
+    "font-variant": 9,
+    "list-style-image": 2,
+    "mask-image": 8,
+    "opacity": 7,
+    "page-break-inside": 225,
+    "quotes": 10,
+    "scroll-margin-top": 56,
+    "tab-size": 29,
+    "text-overflow": 6,
+    "text-transform": 6,
+    "touch-action": 1,
+    "transition": 2,
+    "transition-duration": 9,
+    "transition-property": 9,
+    "unicode-bidi": 1185,
+    "user-select": 293
+  },
+  "ignored_values": {
+    "background-color: inherit": 10,
+    "clip: rect(1px,1px,1px,1px)": 3,
+    "color: inherit": 164,
+    "font-size: inherit": 56,
+    "font-size: small": 57,
+    "font: inherit": 56,
+    "line-height: inherit": 5,
+    "max-width: calc(100% - (2 * 3px) - (2 * 1px))": 8,
+    "position: sticky": 2,
+    "word-break: break-word": 123
+  },
+  "partial_values": {
+    "overflow: auto": 1,
+    "overflow: hidden auto": 5,
+    "width: max-content": 3
+  },
+  "unresolved_variables": {}
+}

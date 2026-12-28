@@ -324,3 +324,19 @@ fn site_workaround_switch_reaches_the_renderer_without_persisting() {
     assert!(!disabled.scripts_running);
     assert!(dump(&["about:blank"]).site_workarounds);
 }
+
+#[test]
+fn css_diagnostics_are_opt_in_and_reach_the_headless_client() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/phase-2/css-diagnosis/pages/ticker.html"
+    );
+    let plain = dump(&[path, "--no-site-workarounds"]);
+    assert!(plain.ignored_css.is_none());
+    let debug = dump(&[path, "--no-site-workarounds", "--css-report"]);
+    let stats = debug.ignored_css.unwrap();
+    assert_eq!(stats.ignored_properties["grid-auto-flow"], 1);
+    assert_eq!(stats.partial_values["width: max-content"], 1);
+    assert_eq!(stats.ignored_values["grid-template-rows: subgrid"], 9);
+    assert_eq!(plain.content_height, debug.content_height);
+}

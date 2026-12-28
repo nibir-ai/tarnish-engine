@@ -1,0 +1,20 @@
+{
+  "ignored_at_rules": {
+    "@font-face": 45
+  },
+  "partial_at_rules": {},
+  "ignored_properties": {
+    "-moz-appearance": 2,
+    "-webkit-appearance": 2,
+    "-webkit-text-size-adjust": 1,
+    "align-self": 1,
+    "appearance": 2,
+    "border-style": 9,
+    "cursor": 10,
+    "letter-spacing": 34,
+    "text-transform": 12
+  },
+  "ignored_values": {},
+  "partial_values": {},
+  "unresolved_variables": {}
+}

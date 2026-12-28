@@ -1,0 +1,57 @@
+{
+  "ignored_at_rules": {
+    "@-moz-document": 1,
+    "@supports": 1
+  },
+  "partial_at_rules": {},
+  "ignored_properties": {
+    "-moz-appearance": 2,
+    "-moz-column-width": 5,
+    "-moz-user-select": 1,
+    "-webkit-appearance": 6,
+    "-webkit-column-break-inside": 347,
+    "-webkit-column-width": 5,
+    "-webkit-text-size-adjust": 1,
+    "-webkit-user-drag": 1,
+    "-webkit-user-select": 1,
+    "appearance": 1,
+    "border-bottom-width": 1,
+    "border-left-width": 1,
+    "border-right-width": 1,
+    "border-top-width": 1,
+    "box-shadow": 7,
+    "break-inside": 347,
+    "column-width": 5,
+    "cursor": 5,
+    "font-feature-settings": 1,
+    "opacity": 2,
+    "outline": 381,
+    "page-break-inside": 347,
+    "text-indent": 3,
+    "text-overflow": 1,
+    "text-transform": 4,
+    "touch-action": 380,
+    "transition": 7,
+    "transition-duration": 2,
+    "transition-property": 2,
+    "unicode-bidi": 380,
+    "user-select": 1,
+    "zoom": 1
+  },
+  "ignored_values": {
+    "border-radius: 0 2px 2px 0": 1,
+    "border-radius: 2px 0 0 2px": 1,
+    "clip: rect(1px,1px,1px,1px)": 1,
+    "color: inherit": 7,
+    "font-size: inherit": 1,
+    "font: inherit": 7
+  },
+  "partial_values": {},
+  "unresolved_variables": {
+    "background-color": 1,
+    "border": 1,
+    "border-radius": 1,
+    "color": 1,
+    "outline": 1
+  }
+}

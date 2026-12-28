@@ -1,0 +1,34 @@
+{
+  "ignored_at_rules": {
+    "@-webkit-keyframes": 1,
+    "@if": 1,
+    "@keyframes": 1
+  },
+  "partial_at_rules": {},
+  "ignored_properties": {
+    "-moz-user-select": 1,
+    "-ms-user-select": 1,
+    "-webkit-align-items": 1,
+    "-webkit-box-align": 1,
+    "-webkit-box-flex": 1,
+    "-webkit-box-pack": 1,
+    "-webkit-box-sizing": 3,
+    "-webkit-flex": 1,
+    "-webkit-justify-content": 1,
+    "-webkit-user-select": 1,
+    "cursor": 4,
+    "opacity": 1,
+    "outline": 4,
+    "user-select": 1
+  },
+  "ignored_values": {
+    "display: -webkit-box": 1,
+    "display: -webkit-flex": 1,
+    "display: inline-box": 3,
+    "font-size: small": 1
+  },
+  "partial_values": {
+    "overflow-y: scroll": 1
+  },
+  "unresolved_variables": {}
+}

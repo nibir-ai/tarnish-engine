@@ -1091,6 +1091,9 @@ impl Builder<'_> {
 }
 pub fn build(engine: &mut Engine, size: [u32; 2]) -> Scene {
     let doc = engine.doc.clone();
+    if let Some(report) = &mut engine.styles.report {
+        report.get_mut().begin_layout();
+    }
     let (searches, targets) = crate::forms::collect(&doc);
     let info = PageInfo {
         site_workarounds: doc.site_workarounds,
@@ -1230,6 +1233,9 @@ pub fn build(engine: &mut Engine, size: [u32; 2]) -> Scene {
     }
     if b.scene.canvas[3] == 0 && b.engine.theme == crate::PageTheme::Dark {
         b.scene.canvas = [24, 27, 31, 255];
+    }
+    if let Some(report) = &mut b.engine.styles.report {
+        b.scene.info.ignored_css = Some(Box::new(report.get_mut().clone()));
     }
     b.scene
 }

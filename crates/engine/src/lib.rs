@@ -1,6 +1,7 @@
 //! Tarnish's document renderer. The embedder supplies all input bytes. Neither
 //! navigation nor subresource discovery performs a network request here.
 mod css;
+pub use css::report::CssReport;
 mod dom;
 mod forms;
 mod layout;
@@ -84,10 +85,14 @@ pub struct PageInfo {
     pub anchors: HashMap<String, u32>,
     pub elements: Vec<Element>,
     pub console: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ignored_css: Option<Box<CssReport>>,
 }
 /// Per-document decisions made before parsing or substituting any markup.
 #[derive(Clone, Copy, Serialize, Deserialize)]
 pub struct ParseOptions {
+    #[serde(default)]
+    pub css_report: bool,
     pub scripts: bool,
     pub site_workarounds: bool,
 }
@@ -96,6 +101,7 @@ impl Default for ParseOptions {
         Self {
             scripts: false,
             site_workarounds: true,
+            css_report: false,
         }
     }
 }
@@ -204,6 +210,7 @@ impl Engine {
     }
     pub fn parse_with_options(url: Url, html: &str, options: ParseOptions) -> Self {
         let ParseOptions {
+            css_report,
             scripts,
             site_workarounds,
         } = options;
@@ -268,7 +275,7 @@ impl Engine {
         }
         Self {
             doc,
-            styles: css::Cascade::new(),
+            styles: css::Cascade::with_report(css_report),
             images: HashMap::new(),
             inline_svg: HashMap::new(),
             realm: None,
@@ -450,7 +457,7 @@ impl Engine {
         }
     }
     fn update_styles(&mut self) {
-        self.styles = css::Cascade::new();
+        self.styles = css::Cascade::with_report(self.styles.report.is_some());
         self.imports.clear();
         if self.reader {
             self.styles.reader = true;

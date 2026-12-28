@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>skip-link</title>
+<style>
+  body { margin:16px; font:16px/24px "Liberation Sans",sans-serif; color:#182437 }
+  div { padding:8px; background:#dbedfa; margin-bottom:8px }
+  div { position:relative; padding-left:175px }
+  a { position:absolute; left:0; top:0; color:white; background:#195cb7; padding:8px }
+  .focus:not(:focus) { clip:rect(1px, 1px, 1px, 1px); width:1px; height:1px; padding:0; overflow:hidden }
+  .selector:not(:focus) { display:none }
+  .rect { clip:rect(1px, 1px, 1px, 1px) }
+  .zero { clip:rect(0,0,0,0) }
+</style>
+<div><a class="focus" href="#end">Skip to content</a>Combined rule</div>
+<div><a class="selector" href="#end">Skip to content</a>Selector alone</div>
+<div><a class="rect" href="#end">Skip to content</a>Nonzero rectangle</div>
+<div id="end"><a class="zero" href="#end">Skip to content</a>Zero rectangle</div>

@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>email</title>
+<style>
+  body { margin:16px; font:16px/24px "Liberation Sans", sans-serif; color:#182437 }
+  section { position:relative; width:310px; margin-bottom:12px }
+  input { padding:8px; width:280px; height:24px; font:16px sans-serif; background:#dbedfa; border:0 }
+  label { position:absolute; top:8px; left:8px; z-index:1 }
+  input::placeholder { opacity:0 }
+  input:focus::placeholder { opacity:1 }
+</style>
+Unfocused
+<section><label for="address">Email address</label><input type="email" placeholder="you@example.org" id="address"></section>
+Control without placeholder
+<section><label for="plain">Email address</label><input type="email" id="plain"></section>

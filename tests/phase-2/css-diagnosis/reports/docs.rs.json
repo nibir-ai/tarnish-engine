@@ -1,0 +1,51 @@
+{
+  "ignored_at_rules": {
+    "@font-face": 18,
+    "@keyframes": 17,
+    "@supports": 1
+  },
+  "partial_at_rules": {},
+  "ignored_properties": {
+    "-moz-box-sizing": 137,
+    "-moz-osx-font-smoothing": 5,
+    "-moz-user-select": 2,
+    "-ms-flex-flow": 15,
+    "-ms-flex-line-pack": 15,
+    "-ms-user-select": 2,
+    "-webkit-appearance": 2,
+    "-webkit-box-direction": 15,
+    "-webkit-box-orient": 15,
+    "-webkit-box-sizing": 139,
+    "-webkit-font-smoothing": 5,
+    "-webkit-text-size-adjust": 1,
+    "-webkit-user-drag": 2,
+    "-webkit-user-select": 2,
+    "align-content": 18,
+    "box-shadow": 2,
+    "color-scheme": 1,
+    "cursor": 3,
+    "font-feature-settings": 5,
+    "font-synthesis": 5,
+    "font-variant": 5,
+    "letter-spacing": 150,
+    "opacity": 1,
+    "outline": 1,
+    "scroll-padding-top": 1,
+    "text-overflow": 31,
+    "text-rendering": 155,
+    "text-transform": 3,
+    "transition": 1,
+    "user-select": 2
+  },
+  "ignored_values": {
+    "border-radius: 0 0 2px 2px": 2,
+    "display: -ms-flexbox": 15,
+    "display: -webkit-box": 15,
+    "position: fixed": 2,
+    "position: sticky": 1,
+    "transform: translatex(max(0%, min(0, calc(100vw - 100%))))": 2,
+    "width: inherit": 2
+  },
+  "partial_values": {},
+  "unresolved_variables": {}
+}

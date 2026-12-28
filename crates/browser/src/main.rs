@@ -23,6 +23,7 @@ fn main() -> Result<()> {
     let mut pdf = None;
     let mut capture = None;
     let mut dump = false;
+    let mut css_report = false;
     let mut network = false;
     let mut private = false;
     let mut scripts = false;
@@ -53,6 +54,13 @@ fn main() -> Result<()> {
             }
             "--private" => private = true,
             "--dump" => dump = true,
+            "--css-report" => css_report = true,
+            "--scroll" => {
+                view.scroll = args
+                    .next()
+                    .context("Expected a scroll offset in CSS pixels")?
+                    .parse()?
+            }
             "--reader" => view.reader = true,
             "--dark" => view.theme = tarnish_engine::PageTheme::Dark,
             "--light" => view.theme = tarnish_engine::PageTheme::Light,
@@ -76,9 +84,11 @@ fn main() -> Result<()> {
                     r#"Tarnished {} · Desktop web browser
 
 tarnish [URL or path] [--scripts] [--private]
-tarnish [URL or path] [--dump] [--network] [--reader]
+tarnish [URL or path] [--dump] [--css-report] [--network] [--reader] [--scroll Y]
         [--extension FOLDER] [--dark | --light] [--pdf FILE.pdf] [--screenshot FILE.png] [--size WIDTHxHEIGHT] [--click X,Y]
 
+--css-report prints ignored CSS as JSON or adds it to --dump.
+--scroll Y sets the headless vertical scroll offset in CSS pixels.
 --no-site-workarounds disables site-specific rendering and navigation rules for this session.
 --scripts enables inline JavaScript for trusted local files.
 --web-scripts opts in the initial trusted HTTPS origin for this session on Linux.
@@ -94,13 +104,16 @@ The graphical browser starts at about:home. Headless output defaults to about:ta
             ),
         }
     }
-    let headless = dump || network || capture.is_some() || pdf.is_some();
+    let headless = dump || css_report || network || capture.is_some() || pdf.is_some();
     ensure!(
         clicks.is_empty() || headless,
         "Use --click with --dump or --screenshot"
     );
     ensure!(
-        headless || (!view.reader && view.theme == tarnish_engine::PageTheme::Original),
+        headless
+            || (view.scroll == 0
+                && !view.reader
+                && view.theme == tarnish_engine::PageTheme::Original),
         "Page display flags require --dump or --screenshot"
     );
     let url = address(
@@ -110,6 +123,7 @@ The graphical browser starts at about:home. Headless output defaults to about:ta
     )?;
     let mut loader = Loader::new()?;
     loader.site_workarounds = site_workarounds;
+    loader.css_report = css_report;
     ensure!(
         headless || folders.is_empty(),
         "Use the Extensions panel in desktop windows"
@@ -177,6 +191,9 @@ The graphical browser starts at about:home. Headless output defaults to about:ta
     }
     if dump {
         println!("{}", serde_json::to_string_pretty(frame.info.as_ref())?);
+    }
+    if css_report && !dump {
+        println!("{}", serde_json::to_string_pretty(&frame.info.ignored_css)?);
     }
     if let Some(path) = pdf {
         print::save(&mut session, view, std::path::Path::new(&path))?;

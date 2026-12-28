@@ -1,0 +1,51 @@
+{
+  "ignored_at_rules": {
+    "@font-face": 35,
+    "@keyframes": 1,
+    "@supports": 1
+  },
+  "partial_at_rules": {},
+  "ignored_properties": {
+    "align-content": 20,
+    "align-self": 3,
+    "appearance": 31,
+    "border-style": 24,
+    "cursor": 194,
+    "grid-area": 3,
+    "grid-auto-flow": 15,
+    "grid-auto-rows": 8,
+    "grid-template-areas": 1,
+    "justify-items": 40,
+    "justify-self": 2,
+    "letter-spacing": 338,
+    "outline": 26,
+    "outline-color": 2,
+    "place-items": 4,
+    "pointer-events": 21,
+    "scale": 1,
+    "scroll-snap-align": 6,
+    "scroll-snap-type": 3,
+    "scrollbar-width": 3,
+    "text-transform": 228,
+    "transition": 5
+  },
+  "ignored_values": {
+    "color: inherit": 32,
+    "color: unset": 139,
+    "display: contents": 7,
+    "display: initial": 3,
+    "font: inherit": 1938,
+    "grid-template-rows: min-content minmax(0, 1fr)": 4,
+    "grid-template-rows: unset": 3,
+    "max-width: calc(100% - 32px)": 8,
+    "max-width: initial": 2,
+    "max-width: min(calc(100% - 32px), 1008px)": 7,
+    "min-width: fit-content": 7,
+    "position: fixed": 4,
+    "position: sticky": 3
+  },
+  "partial_values": {
+    "overflow: scroll": 3
+  },
+  "unresolved_variables": {}
+}

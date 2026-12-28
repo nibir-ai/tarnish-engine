@@ -350,6 +350,7 @@ impl Session {
         let options = ParseOptions {
             scripts,
             site_workarounds: session.loader.site_workarounds,
+            css_report: session.loader.css_report,
         };
         send(&mut session.input, &(&session.url, options))?;
         write_bytes(&mut session.input, html.as_bytes())?;

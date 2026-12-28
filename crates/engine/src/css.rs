@@ -3,16 +3,19 @@
 mod budget;
 mod grid;
 mod math;
+pub(crate) mod report;
 use cosmic_text::{Align, Family, Weight};
 use cssparser::{
     AtRuleParser, CowRcStr, DeclarationParser, ParseError, Parser, ParserState,
     QualifiedRuleParser, RuleBodyItemParser, RuleBodyParser, StyleSheetParser, Token,
 };
+use report::Outcome;
 use scraper::{ElementRef, selector::Simple};
 use selectors::{
     matching,
     parser::{ParseRelative, SelectorList},
 };
+use std::cell::RefCell;
 use std::{borrow::Cow, collections::HashMap, rc::Rc};
 use taffy::{prelude::*, style::Overflow};
 pub type Color = [u8; 4];
@@ -176,6 +179,7 @@ struct Rules<'a> {
     // Absolute end in document order. Nested blocks share their parent's allowance.
     end: usize,
     budget: &'a mut budget::Budget,
+    report: Option<&'a RefCell<report::CssReport>>,
 }
 
 // None ends the current rule list early. Errors still skip only the invalid rule.
@@ -189,6 +193,17 @@ impl<'i> AtRuleParser<'i> for Rules<'_> {
         name: CowRcStr<'i>,
         p: &mut Parser<'i>,
     ) -> Result<Vec<Media>, ParseError<()>> {
+        // Imports are handled by the resource loader. Layer blocks are parsed
+        // but do not have layer ordering in the cascade.
+        if let Some(report) = self.report
+            && !["media", "import", "charset"]
+                .iter()
+                .any(|k| name.eq_ignore_ascii_case(k))
+        {
+            report
+                .borrow_mut()
+                .at_rule(&name, name.eq_ignore_ascii_case("layer"));
+        }
         if self.depth >= budget::DEPTH {
             self.budget.warn("nesting depth", budget::DEPTH);
             return Err(ParseError::unexpected_token());
@@ -220,6 +235,7 @@ impl<'i> AtRuleParser<'i> for Rules<'_> {
             large_sheet: self.large_sheet,
             end: self.end.min(self.budget.rules + budget::BLOCK_RULES),
             budget: self.budget,
+            report: self.report,
         };
         let rules = StyleSheetParser::new(p, &mut nested)
             .flatten()
@@ -601,6 +617,7 @@ fn substitute(
 pub struct Cascade {
     pub reader: bool,
     budget: budget::Budget,
+    pub(crate) report: Option<Box<RefCell<report::CssReport>>>,
     rules: Vec<Rule>,
     global: Vec<usize>,
     tags: HashMap<String, Vec<usize>>,
@@ -608,9 +625,10 @@ pub struct Cascade {
     ids: HashMap<String, Vec<usize>>,
 }
 impl Cascade {
-    pub fn new() -> Self {
+    pub fn with_report(enabled: bool) -> Self {
         let mut result = Self::default();
         result.extend(include_str!("ua.css"), false);
+        result.report = enabled.then(Default::default);
         result
     }
     pub fn warnings(&self) -> impl Iterator<Item = String> + '_ {
@@ -649,6 +667,7 @@ impl Cascade {
             large_sheet: s.len() > budget::PRELUDE_BYTES,
             end: budget::RULES,
             budget: &mut self.budget,
+            report: self.report.as_deref(),
         };
         for mut rule in StyleSheetParser::new(&mut parser, &mut rules)
             .flatten()
@@ -801,20 +820,24 @@ impl Cascade {
         let mut fuel = 128usize;
         let values: Vec<_> = order
             .into_iter()
-            .filter_map(|(_, d)| {
+            .filter_map(|((_, author, _), d)| {
                 if d.name.starts_with("--") {
                     return None;
                 }
                 let value = if d.value.contains("var(") {
-                    Cow::Owned(
-                        substitute(&d.value, &vars, &mut vec![], &mut fuel)?.to_ascii_lowercase(),
-                    )
+                    let Some(value) = substitute(&d.value, &vars, &mut vec![], &mut fuel) else {
+                        if author && let Some(report) = &self.report {
+                            report.borrow_mut().unresolved(&d.name);
+                        }
+                        return None;
+                    };
+                    Cow::Owned(value.to_ascii_lowercase())
                 } else if d.value.bytes().any(|b| b.is_ascii_uppercase()) {
                     Cow::Owned(d.value.to_ascii_lowercase())
                 } else {
                     Cow::Borrowed(d.value.as_str())
                 };
-                Some((d.name.as_str(), value))
+                Some((d.name.as_str(), value, author))
             })
             .collect();
         let mut out = Computed {
@@ -847,7 +870,7 @@ impl Cascade {
             em: parent.size,
             viewport,
         };
-        for (name, v) in &values {
+        for (name, v, author) in &values {
             let px = match *name {
                 "font-size" => units.resolve(v),
                 "font" => shorthand_font(v).and_then(|(size, _, _)| units.resolve(size)),
@@ -855,6 +878,11 @@ impl Cascade {
             };
             if let Some(value) = px {
                 out.font.size = value.clamp(1., 384.);
+            } else if *author
+                && *name == "font-size"
+                && let Some(report) = &self.report
+            {
+                report.borrow_mut().declaration(name, v, Outcome::Value);
             }
         }
         units.em = out.font.size;
@@ -882,7 +910,7 @@ impl Cascade {
             out.property("background", bg, units);
         }
         let mut shift = 0.;
-        for (name, v) in values {
+        for (name, v, author) in values {
             if name == "vertical-align" {
                 // CSS 2.2 leaves the offsets to the UA. Use the parent's em
                 // plus one CSS pixel to keep small scripts distinguishable.
@@ -892,7 +920,10 @@ impl Cascade {
                     _ => 0.,
                 };
             }
-            out.property(name, &v, units);
+            let outcome = out.property(name, &v, units);
+            if author && let Some(report) = &self.report {
+                report.borrow_mut().declaration(name, &v, outcome);
+            }
         }
         if let TablePart::Cell { cols, rows } = &mut out.table {
             let span = |name| {
@@ -1088,7 +1119,7 @@ fn side<T>(r: &mut Rect<T>, k: &str, v: T) {
     }
 }
 impl Computed {
-    fn property(&mut self, k: &str, v: &str, u: Units) {
+    fn property(&mut self, k: &str, v: &str, u: Units) -> Outcome {
         let s = &mut self.layout;
         let f = &mut self.font;
         match k {
@@ -1098,7 +1129,7 @@ impl Computed {
                     "left" | "inline-start" => Float::Left,
                     "right" | "inline-end" => Float::Right,
                     "none" => Float::None,
-                    _ => return,
+                    _ => return Outcome::Value,
                 };
             }
             "clear" => {
@@ -1108,7 +1139,7 @@ impl Computed {
                     "right" | "inline-end" => Clear::Right,
                     "both" => Clear::Both,
                     "none" => Clear::None,
-                    _ => return,
+                    _ => return Outcome::Value,
                 };
             }
             "transform" | "translate" => {
@@ -1130,34 +1161,38 @@ impl Computed {
                         "translate" => args.split_once(',').unwrap_or((args, "0")),
                         "translate3d" => {
                             let Some((rest, z)) = args.rsplit_once(',') else {
-                                return;
+                                return Outcome::Value;
                             };
                             if !matches!(z.trim(), "0" | "0px") {
-                                return;
+                                return Outcome::Value;
                             }
                             let Some(pair) = rest.split_once(',') else {
-                                return;
+                                return Outcome::Value;
                             };
                             pair
                         }
-                        _ => return,
+                        _ => return Outcome::Value,
                     }
                 } else {
-                    return;
+                    return Outcome::Value;
                 };
                 if let (Some(x), Some(y)) = (axis(x.trim()), axis(y.trim())) {
                     self.translate = [x, y];
+                } else {
+                    return Outcome::Value;
                 }
             }
             "inset-inline-start" | "inset-inline-end" | "inset-block-start" | "inset-block-end" => {
                 if let Some(offset) = u.dim(v) {
                     side(&mut s.inset, &k[6..], offset);
+                } else {
+                    return Outcome::Value;
                 }
             }
             "inset-inline" | "inset-block" => {
                 let mut values = components(v);
                 let Some(first) = values.next() else {
-                    return;
+                    return Outcome::Value;
                 };
                 if let (Some(a), Some(b)) = (u.dim(first), u.dim(values.next().unwrap_or(first))) {
                     if k == "inset-inline" {
@@ -1167,6 +1202,8 @@ impl Computed {
                         s.inset.top = a;
                         s.inset.bottom = b;
                     }
+                } else {
+                    return Outcome::Value;
                 }
             }
             "position" => {
@@ -1174,7 +1211,7 @@ impl Computed {
                     "absolute" => Position::Absolute,
                     "static" => Position::Static,
                     "relative" => Position::Relative,
-                    _ => return,
+                    _ => return Outcome::Value,
                 };
                 self.positioned = v != "static";
             }
@@ -1183,16 +1220,22 @@ impl Computed {
                     self.z_index = 0;
                 } else if let Ok(index) = v.parse() {
                     self.z_index = index;
+                } else {
+                    return Outcome::Value;
                 }
             }
             "inset" => {
                 if let Some(inset) = edges(v, |x| u.dim(x)) {
                     s.inset = inset;
+                } else {
+                    return Outcome::Value;
                 }
             }
             "left" | "right" | "top" | "bottom" => {
                 if let Some(offset) = u.dim(v) {
                     side(&mut s.inset, k, offset);
+                } else {
+                    return Outcome::Value;
                 }
             }
             "overflow" | "overflow-x" | "overflow-y" => {
@@ -1212,6 +1255,8 @@ impl Computed {
                     {
                         s.overflow.x = x;
                         s.overflow.y = y;
+                    } else {
+                        return Outcome::Value;
                     }
                 } else if let Some(value) = clip(v) {
                     if k == "overflow-x" {
@@ -1219,6 +1264,13 @@ impl Computed {
                     } else {
                         s.overflow.y = value;
                     }
+                } else {
+                    return Outcome::Value;
+                }
+                if v.split_ascii_whitespace()
+                    .any(|x| matches!(x, "scroll" | "auto"))
+                {
+                    return Outcome::Partial;
                 }
             }
             "display" => {
@@ -1230,7 +1282,7 @@ impl Computed {
                     "grid" | "inline-grid" => Display::Grid,
                     "flow-root" => Display::FlowRoot,
                     "block" | "inline" | "inline-block" | "list-item" | "table" => Display::Block,
-                    _ => return,
+                    _ => return Outcome::Value,
                 };
                 self.table = match v {
                     "table" => TablePart::Table,
@@ -1262,6 +1314,8 @@ impl Computed {
             "color" => {
                 if let Some(c) = color(v) {
                     f.color = c
+                } else {
+                    return Outcome::Value;
                 }
             }
             "background" => {
@@ -1274,7 +1328,7 @@ impl Computed {
                     "fill" => ObjectFit::Fill,
                     "contain" => ObjectFit::Contain,
                     "cover" => ObjectFit::Cover,
-                    _ => return,
+                    _ => return Outcome::Value,
                 }
             }
             "background-image" => self.tile.dot = Background::circle(v, u),
@@ -1287,6 +1341,8 @@ impl Computed {
             "background-color" => {
                 if let Some(c) = color(v) {
                     self.background = c
+                } else {
+                    return Outcome::Value;
                 }
             }
             "font" => {
@@ -1305,13 +1361,18 @@ impl Computed {
                     if let Some(leading) = leading {
                         self.property("line-height", leading, u);
                     }
+                } else {
+                    return Outcome::Value;
                 }
             }
             "font-weight" => {
                 f.weight = match v {
                     "bold" | "bolder" => Weight::BOLD,
                     "normal" => Weight::NORMAL,
-                    _ => v.parse().map(Weight).unwrap_or(f.weight),
+                    _ => match v.parse() {
+                        Ok(n) => Weight(n),
+                        Err(_) => return Outcome::Value,
+                    },
                 }
             }
             "font-style" => f.italic = matches!(v, "italic" | "oblique"),
@@ -1334,6 +1395,8 @@ impl Computed {
                 } else if v == "normal" {
                     f.leading = 1.3;
                     f.fixed_line_height = None;
+                } else {
+                    return Outcome::Value;
                 }
             }
             "white-space" => {
@@ -1341,7 +1404,7 @@ impl Computed {
                     v,
                     "normal" | "nowrap" | "pre" | "pre-line" | "pre-wrap" | "break-spaces"
                 ) {
-                    return;
+                    return Outcome::Value;
                 }
                 f.pre = matches!(v, "pre" | "pre-wrap" | "break-spaces");
                 f.pre_line = v == "pre-line";
@@ -1350,7 +1413,7 @@ impl Computed {
             "overflow-wrap" | "word-wrap" => match v {
                 "anywhere" | "break-word" => f.break_word = true,
                 "normal" => f.break_word = false,
-                _ => {}
+                _ => return Outcome::Value,
             },
             "word-spacing" => {
                 if v == "normal" {
@@ -1359,12 +1422,14 @@ impl Computed {
                     && number(v).is_none_or(|n| n == 0.)
                 {
                     f.word_spacing = px;
+                } else {
+                    return Outcome::Value;
                 }
             }
             "word-break" => match v {
                 "break-all" => f.break_all = true,
                 "normal" => f.break_all = false,
-                _ => {}
+                _ => return Outcome::Value,
             },
             "vertical-align" => {
                 self.vertical_align = match v {
@@ -1380,9 +1445,17 @@ impl Computed {
             "visibility" => self.invisible = matches!(v, "hidden" | "collapse"),
             "clip" => {
                 self.clipped = v.starts_with("rect(")
-                    && v.chars().filter(char::is_ascii_digit).all(|ch| ch == '0')
+                    && v.chars().filter(char::is_ascii_digit).all(|ch| ch == '0');
+                if !self.clipped && v != "auto" {
+                    return Outcome::Value;
+                }
             }
-            "clip-path" => self.clipped = v == "inset(50%)",
+            "clip-path" => {
+                self.clipped = v == "inset(50%)";
+                if !self.clipped && v != "none" {
+                    return Outcome::Value;
+                }
+            }
             "margin-inline" | "margin-block" => {
                 if let Some(r) = edges(v, |x| u.dim(x)) {
                     if k == "margin-inline" {
@@ -1392,6 +1465,8 @@ impl Computed {
                         s.margin.top = r.top;
                         s.margin.bottom = r.right;
                     }
+                } else {
+                    return Outcome::Value;
                 }
             }
             "padding-inline" | "padding-block" => {
@@ -1403,6 +1478,8 @@ impl Computed {
                         s.padding.top = r.top;
                         s.padding.bottom = r.right;
                     }
+                } else {
+                    return Outcome::Value;
                 }
             }
             "text-align" => {
@@ -1417,22 +1494,30 @@ impl Computed {
             "margin" => {
                 if let Some(r) = edges(v, |x| u.dim(x)) {
                     s.margin = r
+                } else {
+                    return Outcome::Value;
                 }
             }
             "padding" => {
                 if let Some(r) = edges(v, |x| u.len(x)) {
                     s.padding = r
+                } else {
+                    return Outcome::Value;
                 }
             }
             "border-width" => {
                 if let Some(r) = edges(v, |x| u.len(x)) {
                     s.border = r
+                } else {
+                    return Outcome::Value;
                 }
             }
             "border-color" => self.border_color = color(v),
             "border-radius" => {
                 if let Some(r) = u.resolve(v) {
                     self.radius = r.max(0.)
+                } else {
+                    return Outcome::Value;
                 }
             }
             "border" | "border-top" | "border-bottom" | "border-left" | "border-right" => {
@@ -1461,11 +1546,17 @@ impl Computed {
                 self.shrink = matches!(v, "max-content" | "fit-content");
                 if let Some(d) = u.dim(v) {
                     s.size.width = d
+                } else if self.shrink {
+                    return Outcome::Partial;
+                } else {
+                    return Outcome::Value;
                 }
             }
             "height" | "block-size" => {
                 if let Some(d) = u.dim(v) {
                     s.size.height = d
+                } else {
+                    return Outcome::Value;
                 }
             }
             "max-width" | "max-inline-size" => {
@@ -1473,21 +1564,29 @@ impl Computed {
                     s.max_size.width = auto();
                 } else if let Some(d) = u.dim(v) {
                     s.max_size.width = d
+                } else {
+                    return Outcome::Value;
                 }
             }
             "max-height" | "max-block-size" => {
                 if let Some(d) = u.dim(v) {
                     s.max_size.height = d
+                } else {
+                    return Outcome::Value;
                 }
             }
             "min-width" | "min-inline-size" => {
                 if let Some(d) = u.dim(v) {
                     s.min_size.width = d
+                } else {
+                    return Outcome::Value;
                 }
             }
             "min-height" | "min-block-size" => {
                 if let Some(d) = u.dim(v) {
                     s.min_size.height = d
+                } else {
+                    return Outcome::Value;
                 }
             }
             "gap" | "grid-gap" => {
@@ -1500,16 +1599,22 @@ impl Computed {
                         width: col,
                         height: row,
                     };
+                } else {
+                    return Outcome::Value;
                 }
             }
             "column-gap" | "grid-column-gap" => {
                 if let Some(value) = u.len(v) {
                     s.gap.width = value
+                } else {
+                    return Outcome::Value;
                 }
             }
             "row-gap" | "grid-row-gap" => {
                 if let Some(value) = u.len(v) {
                     s.gap.height = value
+                } else {
+                    return Outcome::Value;
                 }
             }
             "aspect-ratio" => {
@@ -1520,6 +1625,8 @@ impl Computed {
                     && (w / h).is_finite()
                 {
                     s.aspect_ratio = Some(w / h);
+                } else {
+                    return Outcome::Value;
                 }
             }
             "flex-flow" => {
@@ -1544,7 +1651,7 @@ impl Computed {
                     "wrap" => FlexWrap::Wrap,
                     "nowrap" => FlexWrap::NoWrap,
                     "wrap-reverse" => FlexWrap::WrapReverse,
-                    _ => return,
+                    _ => return Outcome::Value,
                 }
             }
             "flex" => {
@@ -1553,11 +1660,15 @@ impl Computed {
                     ["none"] => (0., 0., auto()),
                     ["initial"] => (0., 1., auto()),
                     [one] if number(one).is_none() => {
-                        let Some(size) = u.dim(one) else { return };
+                        let Some(size) = u.dim(one) else {
+                            return Outcome::Value;
+                        };
                         (1., 1., size)
                     }
                     [a, rest @ ..] => {
-                        let Some(grow) = number(a) else { return };
+                        let Some(grow) = number(a) else {
+                            return Outcome::Value;
+                        };
                         let (shrink, rest) = match rest.split_first() {
                             Some((second, rest)) if number(second).is_some() => {
                                 (number(second).unwrap(), rest)
@@ -1567,14 +1678,16 @@ impl Computed {
                         let basis = match rest {
                             [] => percent(0_f32),
                             [size] => {
-                                let Some(size) = u.dim(size) else { return };
+                                let Some(size) = u.dim(size) else {
+                                    return Outcome::Value;
+                                };
                                 size
                             }
-                            _ => return,
+                            _ => return Outcome::Value,
                         };
                         (grow, shrink, basis)
                     }
-                    _ => return,
+                    _ => return Outcome::Value,
                 };
                 if grow >= 0. && shrink >= 0. {
                     s.flex_grow = grow;
@@ -1585,16 +1698,22 @@ impl Computed {
             "flex-grow" => {
                 if let Some(n) = number(v).filter(|n| *n >= 0.) {
                     s.flex_grow = n
+                } else {
+                    return Outcome::Value;
                 }
             }
             "flex-shrink" => {
                 if let Some(n) = number(v) {
                     s.flex_shrink = n
+                } else {
+                    return Outcome::Value;
                 }
             }
             "flex-basis" => {
                 if let Some(n) = u.dim(v) {
                     s.flex_basis = n
+                } else {
+                    return Outcome::Value;
                 }
             }
             "align-items" => {
@@ -1616,9 +1735,14 @@ impl Computed {
                     _ => Default::default(),
                 }
             }
-            "grid-template-columns" | "grid-template-rows" => grid::template(s, k, v, u),
+            "grid-template-columns" | "grid-template-rows" => {
+                if !grid::template(s, k, v, u) {
+                    return Outcome::Value;
+                }
+            }
             "grid-column" | "grid-row" | "grid-column-start" | "grid-column-end"
             | "grid-row-start" | "grid-row-end" => grid::place(s, k, v),
+            "font-size" => {} // Handled before relative lengths.
             _ => {
                 if let Some(key) = k.strip_prefix("margin-")
                     && let Some(value) = u.dim(v)
@@ -1628,9 +1752,14 @@ impl Computed {
                     && let Some(value) = u.len(v)
                 {
                     side(&mut s.padding, key, value)
+                } else if k.starts_with("margin-") || k.starts_with("padding-") {
+                    return Outcome::Value;
+                } else {
+                    return Outcome::Property;
                 }
             }
         }
+        Outcome::Handled
     }
 }
 

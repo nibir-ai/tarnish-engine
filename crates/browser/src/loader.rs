@@ -274,6 +274,7 @@ fn cache_age(response: &Response) -> Option<u64> {
 #[derive(Clone)]
 pub struct Loader {
     pub site_workarounds: bool,
+    pub css_report: bool,
     pub extensions: Arc<Vec<crate::extensions::Extension>>,
     client: Client,
     external: Client,
@@ -306,6 +307,7 @@ impl Loader {
         };
         Ok(Self {
             site_workarounds: true,
+            css_report: false,
             extensions: Default::default(),
             client: client().build()?,
             external: client()

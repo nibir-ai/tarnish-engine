@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Layer precedence</title>
+<style>
+  body { margin:16px; font:16px/24px "Liberation Sans",sans-serif; color:#182437 }
+  div { padding:8px; margin-bottom:8px }
+  @layer base, theme;
+  @layer theme { .normal { background:#b7e8c6 } }
+  @layer base {
+    .normal { background:#ffdebe }
+    .important { background:#b7e8c6 !important }
+  }
+  @layer theme { .important { background:#ffdebe !important } }
+</style>
+<div class="normal">Normal · later layer wins</div>
+<div class="important">Important · earlier layer wins</div>

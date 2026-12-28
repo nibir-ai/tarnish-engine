@@ -1,0 +1,19 @@
+{
+  "ignored_at_rules": {
+    "@font-face": 56,
+    "@keyframes": 5
+  },
+  "partial_at_rules": {
+    "@layer": 2
+  },
+  "ignored_properties": {
+    "-webkit-text-size-adjust": 1,
+    "color-scheme": 1,
+    "justify-items": 1
+  },
+  "ignored_values": {
+    "display: contents": 1
+  },
+  "partial_values": {},
+  "unresolved_variables": {}
+}

@@ -164,7 +164,7 @@ mod tests {
 
     #[test]
     fn one_large_sheet_cannot_displace_the_next_small_sheet() {
-        let mut sheet = Cascade::new();
+        let mut sheet = Cascade::with_report(false);
         let prior = sheet.rules.len();
         sheet.extend(&"q{}".repeat(BYTES / 3 + 1), true);
         sheet.extend(".after{display:none}", true);

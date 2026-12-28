@@ -44,7 +44,7 @@ pub(super) fn place(style: &mut Style, key: &str, value: &str) {
     }
 }
 
-pub(super) fn template(style: &mut Style, key: &str, value: &str, u: Units) {
+pub(super) fn template(style: &mut Style, key: &str, value: &str, u: Units) -> bool {
     let repeated;
     let spec = if let Some((count, tracks)) = value
         .strip_prefix("repeat(")
@@ -52,10 +52,10 @@ pub(super) fn template(style: &mut Style, key: &str, value: &str, u: Units) {
         .and_then(|s| s.split_once(','))
     {
         let Ok(n) = count.trim().parse::<usize>() else {
-            return;
+            return false;
         };
         if !(1..=64).contains(&n) || tracks.len() > 1024 {
-            return;
+            return false;
         }
         repeated = format!("{} ", tracks.trim()).repeat(n);
         &repeated
@@ -70,17 +70,17 @@ pub(super) fn template(style: &mut Style, key: &str, value: &str, u: Units) {
                 let line = &mut names[tracks.len()];
                 for name in group.split_ascii_whitespace() {
                     if name.len() > 128 || line.len() >= 16 {
-                        return;
+                        return false;
                     }
                     line.push(name.to_owned());
                 }
                 continue;
             }
             if tracks.len() >= 128 {
-                return;
+                return false;
             }
             let Some(track) = track(part, u) else {
-                return;
+                return false;
             };
             tracks.push(track);
             names.push(Vec::new());
@@ -96,6 +96,7 @@ pub(super) fn template(style: &mut Style, key: &str, value: &str, u: Units) {
         style.grid_template_rows = tracks;
         style.grid_template_row_names = names;
     }
+    true
 }
 fn track(x: &str, u: Units) -> Option<taffy::style::GridTemplateComponent<String>> {
     if let Some(n) = x.strip_suffix("fr") {
