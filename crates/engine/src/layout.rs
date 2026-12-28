@@ -3,7 +3,7 @@
 mod table;
 use crate::{
     Action, Element, Engine, PageInfo, Region,
-    css::{Color, Computed, Font, Variables},
+    css::{Color, Computed, Font, ObjectFit, Variables},
 };
 use cosmic_text::{Attrs, Buffer, FontSystem, Metrics, Shaping};
 use scraper::ElementRef;
@@ -797,7 +797,7 @@ impl Builder<'_> {
             .info
             .content_height
             .max((y + l.size.height).min(clip.bottom).ceil() as u32);
-        let mut contain_image = false;
+        let mut object_fit = ObjectFit::Fill;
         if let Some(data) = self.boxes.remove(&node) {
             if let Some(id) = data.id {
                 self.scene.info.anchors.entry(id).or_insert(y as u32);
@@ -808,7 +808,7 @@ impl Builder<'_> {
                 self.scene.info.regions.push(Region { rect, action });
             }
             let s = data.style;
-            contain_image = s.contain_image;
+            object_fit = s.object_fit;
             if s.background[3] > 0 || l.border != Rect::ZERO {
                 self.scene.list.push(Item {
                     clip,
@@ -869,6 +869,7 @@ impl Builder<'_> {
         }
         if let Some(leaf) = self.tree.get_node_context_mut(node) {
             let mut rect = rect;
+            let mut clip = clip;
             let content = match leaf {
                 Leaf::Paragraph(buf, spans) => {
                     measure_text(buf, &mut self.engine.fonts, Some(l.size.width));
@@ -929,8 +930,23 @@ impl Builder<'_> {
                     if rect[2] <= 0. || rect[3] <= 0. {
                         return;
                     }
-                    if contain_image && intrinsic.width > 0. && intrinsic.height > 0. {
-                        let scale = (rect[2] / intrinsic.width).min(rect[3] / intrinsic.height);
+                    if object_fit != ObjectFit::Fill
+                        && intrinsic.width > 0.
+                        && intrinsic.height > 0.
+                    {
+                        let sx = rect[2] / intrinsic.width;
+                        let sy = rect[3] / intrinsic.height;
+                        let scale = if object_fit == ObjectFit::Cover {
+                            // Clip the scaled image to the original content box,
+                            // preserving any narrower clip from an ancestor.
+                            clip.left = clip.left.max(rect[0]);
+                            clip.top = clip.top.max(rect[1]);
+                            clip.right = clip.right.min(rect[0] + rect[2]);
+                            clip.bottom = clip.bottom.min(rect[1] + rect[3]);
+                            sx.max(sy)
+                        } else {
+                            sx.min(sy)
+                        };
                         let (w, h) = (intrinsic.width * scale, intrinsic.height * scale);
                         rect = [
                             rect[0] + (rect[2] - w) / 2.,

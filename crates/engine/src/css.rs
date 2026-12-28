@@ -444,11 +444,18 @@ pub enum TablePart {
     Cell { cols: usize, rows: usize },
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum ObjectFit {
+    Fill,
+    Contain,
+    Cover,
+}
+
 #[derive(Clone)]
 pub struct Computed {
     pub table: TablePart,
     pub positioned: bool,
-    pub contain_image: bool,
+    pub object_fit: ObjectFit,
     pub translate: [[f32; 2]; 2],
     pub z_index: i32,
     pub vertical_align: Option<AlignSelf>,
@@ -735,7 +742,7 @@ impl Cascade {
         let mut out = Computed {
             table: TablePart::None,
             positioned: false,
-            contain_image: false,
+            object_fit: ObjectFit::Fill,
             translate: [[0.; 2]; 2],
             z_index: 0,
             vertical_align: None,
@@ -1167,7 +1174,14 @@ impl Computed {
                 self.tile.parse(v, u);
                 self.background = color(v).unwrap_or([0; 4]);
             }
-            "object-fit" => self.contain_image = v == "contain",
+            "object-fit" => {
+                self.object_fit = match v {
+                    "fill" => ObjectFit::Fill,
+                    "contain" => ObjectFit::Contain,
+                    "cover" => ObjectFit::Cover,
+                    _ => return,
+                }
+            }
             "background-image" => self.tile.dot = Background::circle(v, u),
             "background-size" => {
                 let mut parts = components(v);

@@ -313,6 +313,72 @@ fn image_padding_is_outside_the_centered_bitmap() {
 }
 
 #[test]
+fn object_fit_cover_crops_top_and_bottom_in_a_wide_box() {
+    check_object_fit(80, 40, "object-fit:cover", [20, 20], [80, 40]);
+}
+
+#[test]
+fn object_fit_cover_crops_sides_in_a_tall_box() {
+    check_object_fit(40, 80, "object-fit:cover", [20, 20], [40, 80]);
+}
+
+#[test]
+fn object_fit_contain_and_fill_keep_their_sizing() {
+    check_object_fit(80, 40, "object-fit:contain", [10, 10], [40, 40]);
+    check_object_fit(80, 40, "", [20, 10], [80, 40]);
+    check_object_fit(
+        80,
+        40,
+        "object-fit:cover;object-fit:fill",
+        [20, 10],
+        [80, 40],
+    );
+}
+
+// A 40px blue square with a centered 10px red square. Check both axes of
+// the marker, the visible image edges and the padding just outside them.
+fn check_object_fit(w: usize, h: usize, css: &str, marker: [usize; 2], visible: [usize; 2]) {
+    let mut page = Engine::parse(
+        Url::parse("https://example.org/").unwrap(),
+        &format!(
+            "<style>body{{margin:0}} img{{display:block;box-sizing:content-box;
+             width:{w}px;height:{h}px;padding:6px;border:2px solid black;
+             background:yellow;{css}}}</style><img src='square.png'>"
+        ),
+    );
+    let mut image = tiny_skia::Pixmap::new(40, 40).unwrap();
+    image.fill(tiny_skia::Color::from_rgba8(0, 0, 255, 255));
+    for y in 15..25 {
+        for x in 15..25 {
+            let start = (y * 40 + x) * 4;
+            image.data_mut()[start..start + 4].copy_from_slice(&[255, 0, 0, 255]);
+        }
+    }
+    let url = page.requests()[0].url.clone();
+    page.load(Resources::from([(url, image.encode_png().unwrap())]), false);
+    let (_, pixels) = page.render(View::new(100, 100)).unwrap();
+    for axis in 0..2 {
+        let sample = |offset: isize| {
+            let mut xy = [8 + w / 2, 8 + h / 2];
+            xy[axis] = xy[axis].checked_add_signed(offset).unwrap();
+            &pixels[(xy[1] * 100 + xy[0]) * 4..][..4]
+        };
+        let red = marker[axis] as isize / 2;
+        let blue = visible[axis] as isize / 2;
+        // Stay clear of the bilinear transition on either side of the marker.
+        for offset in [-red + 1, red - 2] {
+            assert_eq!(sample(offset), [255, 0, 0, 255], "{css} axis {axis}");
+        }
+        for offset in [-blue, -red - 2, red + 1, blue - 1] {
+            assert_eq!(sample(offset), [0, 0, 255, 255], "{css} axis {axis}");
+        }
+        for offset in [-blue - 1, blue] {
+            assert_eq!(sample(offset), [255, 255, 0, 255], "{css} axis {axis}");
+        }
+    }
+}
+
+#[test]
 fn background_sprite_offsets_repeat_only_along_requested_axis() {
     let mut page = document(
         r#"
