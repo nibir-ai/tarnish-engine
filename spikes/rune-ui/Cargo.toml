@@ -1,0 +1,42 @@
+[workspace]
+resolver = "3"
+
+[package]
+name = "tarnished-rune"
+edition = "2024"
+version = "0.1.0"
+publish = false
+build = "../../crates/browser/build.rs"
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+# This dev revision no longer requires downstream crates.io patches.
+rune = { git = "https://github.com/anomalyco/rune", rev = "b8b3310e5a6bb34c7ba100d9fa42be6b59be086c", default-features = false, features = ["full-runtime", "cpu-boot", "text-edit", "text-full", "svg", "embedded-fonts", "uber-shaders", "x11", "wayland-csd-frame", "wayland-csd-title"] }
+tarnish-engine = { path = "../../crates/engine" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = { version = "2", features = ["serde"] }
+regex = "1"
+sha2 = "0.11"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "gzip", "brotli", "deflate", "http2", "cookies"] }
+anyhow = "1"
+encoding_rs = "0.8"
+dirs = "6"
+tempfile = "3"
+tokio = { version = "1", features = ["rt"] }
+sysinfo = { version = "0.37", default-features = false, features = ["system"] }
+adblock = { version = "0.14", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["process"] }
+landlock = "0.4"
+
+[build-dependencies]
+adblock = { version = "0.14", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
